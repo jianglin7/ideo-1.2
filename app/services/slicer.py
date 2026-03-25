@@ -1,0 +1,52 @@
+from app.models.schemas import ASRSegment, Slice
+from app.core.config import settings
+
+
+def _make_slice(bucket: list[ASRSegment]) -> Slice:
+    return Slice(
+        window_start=bucket[0].start,
+        window_end=bucket[-1].end,
+        text=" ".join(seg.text for seg in bucket),
+    )
+
+
+def slice_segments(segments: list[ASRSegment]) -> list[Slice]:
+    """切片策略：
+    - 单个 segment 时长 >= WINDOW_SECONDS，直接作为独立切片，不拆分
+    - 短 segment 累积合并，直到累积时长 >= WINDOW_SECONDS 再输出
+    - 无重叠，避免重复计算思政时长
+    """
+    if not segments:
+        return []
+
+    window = settings.window_seconds
+    slices: list[Slice] = []
+    bucket: list[ASRSegment] = []
+    bucket_duration = 0.0
+
+    for seg in segments:
+        seg_duration = seg.end - seg.start
+
+        if seg_duration >= window:
+            # 长 segment：先刷出已积累的短 segment，再单独输出
+            if bucket:
+                slices.append(_make_slice(bucket))
+                bucket = []
+                bucket_duration = 0.0
+            slices.append(Slice(
+                window_start=seg.start,
+                window_end=seg.end,
+                text=seg.text,
+            ))
+        else:
+            bucket.append(seg)
+            bucket_duration += seg_duration
+            if bucket_duration >= window:
+                slices.append(_make_slice(bucket))
+                bucket = []
+                bucket_duration = 0.0
+
+    if bucket:
+        slices.append(_make_slice(bucket))
+
+    return slices
