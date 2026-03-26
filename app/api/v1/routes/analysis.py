@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from app.models.schemas import ASRInput, AnalysisReport, ScoringConfig, SliceAnalysis
-from app.services import slicer, analyzer, scorer
+from app.services import slicer, analyzer, scorer, blacklist_filter
 from app.services.metrics import metrics
 from app.services.circuit_breaker import circuit_breaker
 from app.core.config import reload_settings
@@ -30,6 +30,11 @@ def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
 @router.post("/run", response_model=AnalysisReport)
 async def run_analysis(body: ASRInput) -> AnalysisReport:
     cfg = body.scoring or ScoringConfig()
+
+    # 黑名单检测
+    blacklist_hits = blacklist_filter.filter_segments(body.segments)
+
+    # 思政分析
     slices = slicer.slice_segments(body.segments, body.window_seconds)
     results = await analyzer.analyze_slices(slices)
 
@@ -47,6 +52,7 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
         ideology_seconds=ideology_seconds,
         ideology_slices=[s for s in results if s.has_ideology],
         score=score,
+        blacklist_hits=blacklist_hits,
     )
 
 

@@ -55,6 +55,7 @@ class AnalysisReport(BaseModel):
     ideology_seconds: float
     ideology_slices: list[SliceAnalysis]
     score: ScoreDetail
+    blacklist_hits: list[BlacklistHit] = Field(default_factory=list, description="黑名单命中记录")
 
 
 # ── 词库三级结构 ──────────────────────────────────────────────────────────────
@@ -94,3 +95,25 @@ class ScoringConfig(BaseModel):
     weight_breadth: float = Field(default=20.0, ge=0)
     density_baseline_sec: float = Field(default=180.0, gt=0)
     breadth_baseline_count: int = Field(default=2, gt=0)
+
+
+# ── 黑名单 ──────────────────────────────────────────────────────────────────
+
+class BlacklistCategory(BaseModel):
+    """黑名单实体库"""
+    name: str
+    keywords: list[str] = Field(default_factory=list)
+
+
+class BlacklistData(BaseModel):
+    """黑名单数据"""
+    categories: list[BlacklistCategory] = Field(default_factory=list)
+
+
+class BlacklistHit(BaseModel):
+    """黑名单命中记录"""
+    category: str = Field(description="实体库名称")
+    keyword: str = Field(description="命中的关键词")
+    start: float = Field(description="开始时间")
+    end: float = Field(description="结束时间")
+    text: str = Field(description="原始文本内容")

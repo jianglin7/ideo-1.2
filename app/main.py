@@ -2,7 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
-from app.api.v1.routes import analysis, lexicon
+from app.api.v1.routes import analysis, lexicon, blacklist
 from app.services import lexicon_filter, llm_client
 
 logging.basicConfig(
@@ -35,6 +35,7 @@ app = FastAPI(title="思政融入度检测 API", version="1.0.0", lifespan=lifes
 
 app.include_router(analysis.router)
 app.include_router(lexicon.router)
+app.include_router(blacklist.router)
 
 
 @app.get("/health")
