@@ -47,8 +47,8 @@ def filter_segments(segments: list[ASRSegment]) -> list[BlacklistHit]:
                         hits.append(BlacklistHit(
                             category=cat.name,
                             keyword=keyword,
-                            start=seg.start,
-                            end=seg.end,
+                            start_time=seg.start_time,
+                            end_time=seg.end_time,
                             text=seg.text
                         ))
     return hits

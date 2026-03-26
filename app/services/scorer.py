@@ -4,7 +4,7 @@ _QUALITY_MAP = {"高": 1.0, "中": 0.6, "低": 0.2}
 
 
 def _merged_seconds(slices: list[SliceAnalysis]) -> float:
-    intervals = sorted((s.window_start, s.window_end) for s in slices)
+    intervals = sorted((s.start_time, s.end_time) for s in slices)
     if not intervals:
         return 0.0
     cur_start, cur_end = intervals[0]

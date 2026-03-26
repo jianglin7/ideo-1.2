@@ -24,8 +24,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
     matched = lexicon_filter.filter_slice(sl.text)
     if not matched:
         return SliceAnalysis(
-            window_start=sl.window_start,
-            window_end=sl.window_end,
+            start_time=sl.start_time,
+            end_time=sl.end_time,
             text=sl.text,
             has_ideology=False,
             dimensions=[],
@@ -54,8 +54,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
         highlights = []
 
     return SliceAnalysis(
-        window_start=sl.window_start,
-        window_end=sl.window_end,
+        start_time=sl.start_time,
+        end_time=sl.end_time,
         text=sl.text,
         has_ideology=has_ideology,
         dimensions=dimensions,

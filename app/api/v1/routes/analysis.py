@@ -11,7 +11,7 @@ router = APIRouter(prefix="/v1/analysis", tags=["analysis"])
 def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
     """合并重叠的思政时间窗口，返回实际覆盖的不重叠时长。"""
     intervals = sorted(
-        [(s.window_start, s.window_end) for s in results if s.has_ideology]
+        [(s.start_time, s.end_time) for s in results if s.has_ideology]
     )
     if not intervals:
         return 0.0
@@ -40,7 +40,7 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
 
     # 计算总时长：使用所有 segment 的实际时间范围
     if body.segments:
-        total_seconds = max(seg.end for seg in body.segments) - min(seg.start for seg in body.segments)
+        total_seconds = max(seg.end_time for seg in body.segments) - min(seg.start_time for seg in body.segments)
     else:
         total_seconds = 0.0
 

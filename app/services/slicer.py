@@ -4,8 +4,8 @@ from app.core.config import settings
 
 def _make_slice(bucket: list[ASRSegment]) -> Slice:
     return Slice(
-        window_start=bucket[0].start,
-        window_end=bucket[-1].end,
+        start_time=bucket[0].start_time,
+        end_time=bucket[-1].end_time,
         text=" ".join(seg.text for seg in bucket),
     )
 
@@ -24,7 +24,7 @@ def slice_segments(segments: list[ASRSegment], window_seconds: int = 120) -> lis
     bucket_duration = 0.0
 
     for seg in segments:
-        seg_duration = seg.end - seg.start
+        seg_duration = seg.end_time - seg.start_time
 
         if seg_duration >= window_seconds:
             # 长 segment：先刷出已积累的短 segment，再单独输出
@@ -33,8 +33,8 @@ def slice_segments(segments: list[ASRSegment], window_seconds: int = 120) -> lis
                 bucket = []
                 bucket_duration = 0.0
             slices.append(Slice(
-                window_start=seg.start,
-                window_end=seg.end,
+                start_time=seg.start_time,
+                end_time=seg.end_time,
                 text=seg.text,
             ))
         else:

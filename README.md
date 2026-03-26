@@ -253,7 +253,13 @@ dimensions = list({m.level1 for m in matched})
 
 #### `POST /v1/analysis/run`
 
-提交 ASR 转写 JSON，返回思政融入度分析报告。打分配置通过 `scoring` 字段随请求传入，不传则使用默认值。
+提交 ASR 转写 JSON，返回思政融入度分析报告（含思政分析和黑名单检测结果）。打分配置通过 `scoring` 字段随请求传入，不传则使用默认值。
+
+**请求参数说明：**
+- `course_id`（可选）：课程标识，用于下游系统关联分析结果，不参与计算逻辑
+- `segments`（必填）：ASR 转写的文本片段列表
+- `window_seconds`（可选）：切片窗口大小，默认 120 秒
+- `scoring`（可选）：打分配置，不传则使用默认值
 
 **请求体：**
 
@@ -261,11 +267,11 @@ dimensions = list({m.level1 for m in matched})
 {
   "course_id": "CS101-2024-spring-week03",
   "segments": [
-    {"start": 0.0,   "end": 8.5,  "text": "同学们好，今天我们来学习数据结构中的树形结构。"},
-    {"start": 8.5,   "end": 20.0, "text": "树结构在计算机科学中非常重要，就像我们中华民族的家谱一样，体现了传承与联系。"},
-    {"start": 20.0,  "end": 45.0, "text": "二叉树的定义是每个节点最多有两个子节点..."},
-    {"start": 45.0,  "end": 70.0, "text": "华为的鸿蒙系统采用了高效的树形数据结构，这正是科技强国战略的具体体现。"},
-    {"start": 70.0,  "end": 120.0,"text": "接下来我们看前序遍历的实现，这需要我们具备工匠精神，把每一个细节都做到位。"}
+    {"start_time": 0.0,   "end_time": 8.5,  "text": "同学们好，今天我们来学习数据结构中的树形结构。"},
+    {"start_time": 8.5,   "end_time": 20.0, "text": "树结构在计算机科学中非常重要，就像我们中华民族的家谱一样，体现了传承与联系。"},
+    {"start_time": 20.0,  "end_time": 45.0, "text": "二叉树的定义是每个节点最多有两个子节点..."},
+    {"start_time": 45.0,  "end_time": 70.0, "text": "华为的鸿蒙系统采用了高效的树形数据结构，这正是科技强国战略的具体体现。"},
+    {"start_time": 70.0,  "end_time": 120.0,"text": "接下来我们看前序遍历的实现，这需要我们具备工匠精神，把每一个细节都做到位。"}
   ],
   "scoring": {
     "weight_density": 50.0,
@@ -296,8 +302,8 @@ dimensions = list({m.level1 for m in matched})
   "ideology_seconds": 120.0,
   "ideology_slices": [
     {
-      "window_start": 0.0,
-      "window_end": 120.0,
+      "start_time": 0.0,
+      "end_time": 120.0,
       "text": "同学们好，今天我们来学习数据结构中的树形结构。树结构在计算机科学中非常重要，就像我们中华民族的家谱一样，体现了传承与联系。二叉树的定义是每个节点最多有两个子节点。华为的鸿蒙系统采用了高效的树形数据结构，这正是科技强国战略的具体体现。接下来我们看前序遍历的实现，这需要我们具备工匠精神，把每一个细节都做到位。",
       "has_ideology": true,
       "quality": "中",
@@ -311,9 +317,13 @@ dimensions = list({m.level1 for m in matched})
     "d2_quality": 60.0,
     "d3_breadth": 100.0,
     "total": 72.0
-  }
+  },
+  "blacklist_hits": []
 }
 ```
+
+**响应字段说明：**
+- `blacklist_hits`：黑名单命中记录列表，每条记录包含 `category`（实体库名称）、`keyword`（关键词）、`start_time`/`end_time`（时间范围）、`text`（原始文本）
 
 ---
 

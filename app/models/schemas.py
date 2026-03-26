@@ -6,8 +6,8 @@ from pydantic import BaseModel, Field
 # ── ASR 输入 ──────────────────────────────────────────────────────────────────
 
 class ASRSegment(BaseModel):
-    start: float
-    end: float
+    start_time: float
+    end_time: float
     text: str
 
 
@@ -21,16 +21,16 @@ class ASRInput(BaseModel):
 # ── 切片 ──────────────────────────────────────────────────────────────────────
 
 class Slice(BaseModel):
-    window_start: float
-    window_end: float
+    start_time: float
+    end_time: float
     text: str
 
 
 # ── LLM 分析结果 ──────────────────────────────────────────────────────────────
 
 class SliceAnalysis(BaseModel):
-    window_start: float
-    window_end: float
+    start_time: float
+    end_time: float
     text: str = ""
     has_ideology: bool
     dimensions: list[str] = Field(default_factory=list)
@@ -114,6 +114,6 @@ class BlacklistHit(BaseModel):
     """黑名单命中记录"""
     category: str = Field(description="实体库名称")
     keyword: str = Field(description="命中的关键词")
-    start: float = Field(description="开始时间")
-    end: float = Field(description="结束时间")
+    start_time: float = Field(description="开始时间")
+    end_time: float = Field(description="结束时间")
     text: str = Field(description="原始文本内容")
