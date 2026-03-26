@@ -24,6 +24,14 @@ def _get_http_client() -> httpx.AsyncClient:
     return _http_client
 
 
+async def close_http_client():
+    """关闭 HTTP 客户端，释放连接资源"""
+    global _http_client
+    if _http_client is not None:
+        await _http_client.aclose()
+        _http_client = None
+
+
 def _load_prompt() -> str:
     path: Path = settings.prompt_path
     if path.exists():

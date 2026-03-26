@@ -32,7 +32,13 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
     cfg = body.scoring or ScoringConfig()
     slices = slicer.slice_segments(body.segments, body.window_seconds)
     results = await analyzer.analyze_slices(slices)
-    total_seconds = body.segments[-1].end - body.segments[0].start if body.segments else 0.0
+
+    # 计算总时长：使用所有 segment 的实际时间范围
+    if body.segments:
+        total_seconds = max(seg.end for seg in body.segments) - min(seg.start for seg in body.segments)
+    else:
+        total_seconds = 0.0
+
     ideology_seconds = _merge_ideology_seconds(results)
     score = scorer.compute_score(results, total_seconds, cfg)
     return AnalysisReport(
@@ -51,11 +57,7 @@ async def get_metrics() -> dict:
 
 @router.get("/circuit-breaker")
 async def get_circuit_breaker_status() -> dict:
-    return {
-        "is_open": circuit_breaker.is_open,
-        "failure_count": circuit_breaker.failure_count,
-        "last_failure_time": circuit_breaker.last_failure_time
-    }
+    return circuit_breaker.get_status()
 
 
 @router.post("/reload-config")

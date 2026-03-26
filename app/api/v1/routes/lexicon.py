@@ -61,3 +61,9 @@ def delete_keywords(l1_name: str, l2_name: str, body: KeywordsModifyRequest) -> 
         return lexicon_filter.delete_keywords(l1_name, l2_name, body.keywords)
     except KeyError as e:
         _raise(e)
+
+
+@router.post("/webhook/reload", response_model=LexiconData)
+def webhook_reload() -> LexiconData:
+    """Webhook 接口：远端词库更新时调用此接口刷新本地缓存。"""
+    return lexicon_filter.reload_from_source()

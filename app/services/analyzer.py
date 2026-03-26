@@ -46,9 +46,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
     if naturalness not in ("高", "中", "低"):
         naturalness = "低"
 
-    dimensions = result.get("dimensions", []) if has_ideology else []
-    if not isinstance(dimensions, list):
-        dimensions = []
+    # 从匹配的关键词中提取二级分类（去重）
+    dimensions = list({m.level2 for m in matched}) if has_ideology else []
 
     highlights = result.get("highlights", []) if has_ideology else []
     if not isinstance(highlights, list):
