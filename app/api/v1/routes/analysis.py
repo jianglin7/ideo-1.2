@@ -30,7 +30,7 @@ def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
 @router.post("/run", response_model=AnalysisReport)
 async def run_analysis(body: ASRInput) -> AnalysisReport:
     cfg = body.scoring or ScoringConfig()
-    slices = slicer.slice_segments(body.segments)
+    slices = slicer.slice_segments(body.segments, body.window_seconds)
     results = await analyzer.analyze_slices(slices)
     total_seconds = body.segments[-1].end - body.segments[0].start if body.segments else 0.0
     ideology_seconds = _merge_ideology_seconds(results)

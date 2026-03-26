@@ -64,6 +64,11 @@ def build_lexicon_context(max_keywords_per_level2: int = 3) -> str:
     return "\n".join(lines) if lines else "（词库为空）"
 
 
+def filter_slice(text: str) -> list[MatchedKeyword]:
+    """返回文本中命中的关键词列表（含一级/二级分类），空列表表示未命中。"""
+    return [m for m in _flatten(_store) if m.keyword in text]
+
+
 # ── CRUD（操作内存，重启后恢复种子数据）──────────────────────────────────────
 
 def get_data() -> LexiconData:

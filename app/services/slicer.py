@@ -10,16 +10,15 @@ def _make_slice(bucket: list[ASRSegment]) -> Slice:
     )
 
 
-def slice_segments(segments: list[ASRSegment]) -> list[Slice]:
+def slice_segments(segments: list[ASRSegment], window_seconds: int = 120) -> list[Slice]:
     """切片策略：
-    - 单个 segment 时长 >= WINDOW_SECONDS，直接作为独立切片，不拆分
-    - 短 segment 累积合并，直到累积时长 >= WINDOW_SECONDS 再输出
+    - 单个 segment 时长 >= window_seconds，直接作为独立切片，不拆分
+    - 短 segment 累积合并，直到累积时长 >= window_seconds 再输出
     - 无重叠，避免重复计算思政时长
     """
     if not segments:
         return []
 
-    window = settings.window_seconds
     slices: list[Slice] = []
     bucket: list[ASRSegment] = []
     bucket_duration = 0.0
@@ -27,7 +26,7 @@ def slice_segments(segments: list[ASRSegment]) -> list[Slice]:
     for seg in segments:
         seg_duration = seg.end - seg.start
 
-        if seg_duration >= window:
+        if seg_duration >= window_seconds:
             # 长 segment：先刷出已积累的短 segment，再单独输出
             if bucket:
                 slices.append(_make_slice(bucket))
@@ -41,7 +40,7 @@ def slice_segments(segments: list[ASRSegment]) -> list[Slice]:
         else:
             bucket.append(seg)
             bucket_duration += seg_duration
-            if bucket_duration >= window:
+            if bucket_duration >= window_seconds:
                 slices.append(_make_slice(bucket))
                 bucket = []
                 bucket_duration = 0.0

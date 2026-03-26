@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.env
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 日志和数据库
+*.log
+*.sql
+*.sqlite
+*.db
+
+# 敏感信息
+*.key
+*.pem
+config.local.*
+secrets.py
+credentials.json
+
+# 依赖
+node_modules/
+vendor/
+
+# 编译文件
+*.pyc
+*.o
+*.exe
+*.dll
+*.so
+*.dylib
+
+# 临时文件
+*.tmp
+*.temp
+*.bak
+*.backup

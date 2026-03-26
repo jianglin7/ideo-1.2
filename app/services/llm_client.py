@@ -24,17 +24,17 @@ def _get_http_client() -> httpx.AsyncClient:
     return _http_client
 
 
-def _load_prompt(lexicon_context: str = "") -> str:
+def _load_prompt() -> str:
     path: Path = settings.prompt_path
-    template = path.read_text(encoding="utf-8") if path.exists() else (
-        "你是一个思政融入度分析助手，请分析以下课堂文本是否包含思政内容。\n{LEXICON_CONTEXT}"
-    )
-    return template.replace("{LEXICON_CONTEXT}", lexicon_context)
+    if path.exists():
+        return path.read_text(encoding="utf-8")
+    return "你是一个思政融入度分析助手，请分析以下课堂文本是否包含思政内容。"
 
 
-async def call_llm(text: str, lexicon_context: str = "") -> dict:
+async def call_llm(text: str, matched_context: str = "") -> dict:
     """
     调用 LLM 分析切片文本，返回解析后的 JSON dict。
+    matched_context: 命中的关键词上下文（带三级结构）
     失败时返回降级结果 {has_ideology: False}。
     """
     # 熔断检查
@@ -43,8 +43,8 @@ async def call_llm(text: str, lexicon_context: str = "") -> dict:
         metrics.record_llm_call(success=False, latency=0, error_type="circuit_open")
         return {"has_ideology": False}
 
-    system_prompt = _load_prompt(lexicon_context)
-    user_content = text
+    system_prompt = _load_prompt()
+    user_content = f"{matched_context}\n\n{text}" if matched_context else text
 
     payload = {
         "model": settings.llm_model,

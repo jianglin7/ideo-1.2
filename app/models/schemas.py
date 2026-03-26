@@ -14,7 +14,8 @@ class ASRSegment(BaseModel):
 class ASRInput(BaseModel):
     course_id: str = ""
     segments: list[ASRSegment]
-    scoring: "ScoringConfig | None" = None  # 不传则使用默认值
+    window_seconds: int = Field(default=120, gt=0, description="切片窗口大小（秒）")
+    scoring: "ScoringConfig | None" = None
 
 
 # ── 切片 ──────────────────────────────────────────────────────────────────────
