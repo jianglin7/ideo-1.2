@@ -37,13 +37,16 @@ _store: BlacklistData = _load_seed()
 
 
 def filter_slices(slices: list) -> list[BlacklistHit]:
-    """检测切片中的黑名单关键词，返回命中记录"""
+    """检测切片中的黑名单关键词，返回命中记录（去重）"""
     hits = []
     with _store_lock:
         for sl in slices:
+            # 记录已命中的关键词，避免重复
+            matched_keywords = set()
             for cat in _store.categories:
                 for keyword in cat.keywords:
-                    if keyword in sl.text:
+                    if keyword in sl.text and keyword not in matched_keywords:
+                        matched_keywords.add(keyword)
                         hits.append(BlacklistHit(
                             category=cat.name,
                             keyword=keyword,
