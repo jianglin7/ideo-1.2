@@ -33,6 +33,8 @@ This repository is a small FastAPI service that analyzes ASR transcript segments
 - `app/services/blacklist_filter.py` loads blacklist data once at startup, preferring `BLACKLIST_SOURCE_URL` and otherwise using `app/data/blacklist.json`. Provides `filter_segments()` for detecting blacklist keywords in original ASR segments and `reload_from_source()` for manual/scheduled refresh with error handling. Thread-safe with RLock.
 - `app/api/v1/routes/lexicon.py` provides lexicon CRUD endpoints and `POST /v1/lexicon/webhook/reload` for remote-triggered lexicon refresh. There is no database, queue, or background worker in the current architecture.
 - `app/api/v1/routes/blacklist.py` provides `GET /v1/blacklist` to retrieve blacklist data and `POST /v1/blacklist/webhook/reload` for remote-triggered blacklist refresh.
+- `app/api/v1/routes/stance.py` provides `POST /v1/stance/check` for stance checking based on LLM semantic analysis. Takes text, rules (name + definition), and sensitivity level (high/balanced/low) as input, returns violation detection results with confidence levels.
+- `app/services/stance_checker.py` performs LLM-based stance checking against custom rules with configurable sensitivity levels.
 - `app/services/metrics.py` collects LLM call metrics (success rate, latency percentiles, error counts). Metrics are exposed via `GET /v1/analysis/metrics`.
 - `app/services/circuit_breaker.py` implements circuit breaker pattern to prevent cascading failures with thread-safe state management using `threading.Lock`. Status is exposed via `GET /v1/analysis/circuit-breaker`.
 

@@ -31,12 +31,12 @@ def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
 async def run_analysis(body: ASRInput) -> AnalysisReport:
     cfg = body.scoring or ScoringConfig()
 
-    # 黑名单检测
-    blacklist_hits = blacklist_filter.filter_segments(body.segments)
-
     # 思政分析
     slices = slicer.slice_segments(body.segments, body.window_seconds)
     results = await analyzer.analyze_slices(slices)
+
+    # 黑名单检测（在切片上进行）
+    blacklist_hits = blacklist_filter.filter_slices(slices)
 
     # 计算总时长：使用所有 segment 的实际时间范围
     if body.segments:

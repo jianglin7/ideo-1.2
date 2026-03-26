@@ -36,20 +36,20 @@ def _load_seed() -> BlacklistData:
 _store: BlacklistData = _load_seed()
 
 
-def filter_segments(segments: list[ASRSegment]) -> list[BlacklistHit]:
-    """检测 segments 中的黑名单关键词，返回命中记录"""
+def filter_slices(slices: list) -> list[BlacklistHit]:
+    """检测切片中的黑名单关键词，返回命中记录"""
     hits = []
     with _store_lock:
-        for seg in segments:
+        for sl in slices:
             for cat in _store.categories:
                 for keyword in cat.keywords:
-                    if keyword in seg.text:
+                    if keyword in sl.text:
                         hits.append(BlacklistHit(
                             category=cat.name,
                             keyword=keyword,
-                            start_time=seg.start_time,
-                            end_time=seg.end_time,
-                            text=seg.text
+                            start_time=sl.start_time,
+                            end_time=sl.end_time,
+                            text=sl.text
                         ))
     return hits
 

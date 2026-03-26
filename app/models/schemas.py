@@ -97,6 +97,42 @@ class ScoringConfig(BaseModel):
     breadth_baseline_count: int = Field(default=2, gt=0)
 
 
+# ── 立场研判 ──────────────────────────────────────────────────────────────────
+
+class StanceRule(BaseModel):
+    """立场研判规则"""
+    name: str = Field(description="规则名称")
+    definition: str = Field(description="规则释义")
+
+
+class StanceCheckRequest(BaseModel):
+    """立场研判请求"""
+    text: str = Field(description="待检测文本内容")
+    start_time: float = Field(description="开始时间")
+    end_time: float = Field(description="结束时间")
+    rules: list[StanceRule] = Field(description="立场研判规则列表")
+    sensitivity: Literal["高灵敏度", "均衡模式", "低灵敏度"] = Field(
+        default="均衡模式",
+        description="大模型研判敏感度"
+    )
+
+
+class StanceCheckResult(BaseModel):
+    """立场研判结果"""
+    rule_name: str = Field(description="命中的规则名称")
+    is_violation: bool = Field(description="是否违规")
+    confidence: Literal["高", "中", "低"] = Field(description="置信度")
+    evidence: str = Field(description="判定依据")
+
+
+class StanceCheckResponse(BaseModel):
+    """立场研判响应"""
+    text: str = Field(description="原始文本")
+    start_time: float = Field(description="开始时间")
+    end_time: float = Field(description="结束时间")
+    results: list[StanceCheckResult] = Field(description="各规则的检测结果")
+
+
 # ── 黑名单 ──────────────────────────────────────────────────────────────────
 
 class BlacklistCategory(BaseModel):
