@@ -5,6 +5,8 @@ from typing import Dict
 
 
 class Metrics:
+    MAX_LATENCY_RECORDS = 10000  # 最多保留 10000 条延迟记录
+
     def __init__(self):
         self.llm_calls_total = 0
         self.llm_calls_success = 0
@@ -19,6 +21,9 @@ class Metrics:
             if success:
                 self.llm_calls_success += 1
                 self.llm_latencies.append(latency)
+                # 限制列表大小，防止内存无限增长
+                if len(self.llm_latencies) > self.MAX_LATENCY_RECORDS:
+                    self.llm_latencies.pop(0)
             else:
                 self.llm_calls_failed += 1
                 if error_type:
