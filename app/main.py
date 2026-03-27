@@ -1,13 +1,30 @@
 import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
-from app.api.v1.routes import analysis, lexicon, blacklist, stance
+from app.api.v1.routes import analysis, blacklist, stance
 from app.services import lexicon_filter, llm_client
+
+# 配置日志轮转
+log_dir = Path("logs")
+log_dir.mkdir(exist_ok=True)
+
+handlers = [
+    logging.StreamHandler(),  # 控制台输出
+    RotatingFileHandler(
+        log_dir / "app.log",
+        maxBytes=10 * 1024 * 1024,  # 10MB
+        backupCount=3,  # 保留 3 个备份
+        encoding="utf-8"
+    )
+]
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=handlers
 )
 
 scheduler = BackgroundScheduler()
@@ -34,7 +51,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="思政融入度检测 API", version="1.0.0", lifespan=lifespan)
 
 app.include_router(analysis.router)
-app.include_router(lexicon.router)
 app.include_router(blacklist.router)
 app.include_router(stance.router)
 

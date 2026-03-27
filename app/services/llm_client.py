@@ -3,10 +3,10 @@ import logging
 import asyncio
 import time
 import httpx
-from pathlib import Path
 from app.core.config import settings
 from app.services.metrics import metrics
 from app.services.circuit_breaker import circuit_breaker
+from app.core.exceptions import ServiceUnavailableException
 
 logger = logging.getLogger(__name__)
 
@@ -32,33 +32,49 @@ async def close_http_client():
         _http_client = None
 
 
-def _load_prompt() -> str:
-    path: Path = settings.prompt_path
-    if path.exists():
-        return path.read_text(encoding="utf-8")
-    return "你是一个思政融入度分析助手，请分析以下课堂文本是否包含思政内容。"
-
-
-async def call_llm(text: str, matched_context: str = "") -> dict:
+async def call_llm(
+    user_message: str,
+    system_prompt: str,
+    context: str = ""
+) -> dict:
     """
-    调用 LLM 分析切片文本，返回解析后的 JSON dict。
-    matched_context: 命中的关键词上下文（带三级结构）
-    失败时返回降级结果 {has_ideology: False}。
+    通用 LLM 调用接口
+
+    Args:
+        user_message: 用户消息内容
+        system_prompt: 系统提示词（必填）
+        context: 额外上下文，会附加到 user_message 前面
+
+    Returns:
+        LLM 返回的 JSON dict
+
+    Raises:
+        ServiceUnavailableException: 熔断器开启或 LLM 服务不可用
+        ValueError: 参数验证失败
     """
+    # 参数验证
+    if not user_message.strip():
+        raise ValueError("user_message 不能为空")
+    if not system_prompt.strip():
+        raise ValueError("system_prompt 不能为空")
+
     # 熔断检查
     if not circuit_breaker.can_attempt():
         logger.warning("熔断器开启，跳过 LLM 调用")
         metrics.record_llm_call(success=False, latency=0, error_type="circuit_open")
-        return {"has_ideology": False}
+        raise ServiceUnavailableException("LLM 服务熔断中，请稍后重试")
 
-    system_prompt = _load_prompt()
-    user_content = f"{matched_context}\n\n{text}" if matched_context else text
+    # 构建最终的 user message
+    if context:
+        final_user_message = f"{context}\n\n{user_message}"
+    else:
+        final_user_message = user_message
 
     payload = {
         "model": settings.llm_model,
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
+            {"role": "user", "content": final_user_message},
         ],
         "temperature": 0.2,
         "stream": False,
@@ -84,45 +100,37 @@ async def call_llm(text: str, matched_context: str = "") -> dict:
             resp.raise_for_status()
             content = resp.json()["choices"][0]["message"]["content"]
 
-            logger.info(f"=== LLM完整响应 ===\n{content}\n=== 响应结束 ===")
-
-            # 多种方式提取JSON
+            # 提取 JSON（支持多种格式）
             import re
 
-            # 方法1: 查找JSON_RESULT:标记
-            if "JSON_RESULT:" in content:
-                content = content.split("JSON_RESULT:")[-1].strip()
-                logger.info(f"方法1提取: {content[:100]}")
-
-            # 方法2: 移除markdown代码块
+            # 移除 markdown 代码块
             if "```json" in content:
                 start = content.find("```json") + 7
                 end = content.find("```", start)
                 if end > start:
                     content = content[start:end].strip()
-                    logger.info(f"方法2提取: {content[:100]}")
             elif "```" in content:
                 parts = content.split("```")
                 for part in parts:
                     if part.strip().startswith("{"):
                         content = part.strip()
-                        logger.info(f"方法2b提取: {content[:100]}")
                         break
 
-            # 方法3: 正则提取最后一个完整JSON对象
+            # 提取 JSON_RESULT: 标记后的内容
+            if "JSON_RESULT:" in content:
+                content = content.split("JSON_RESULT:")[-1].strip()
+
+            # 正则提取最后一个完整 JSON 对象
             json_pattern = r'\{(?:[^{}]|(?:\{[^{}]*\}))*\}'
             matches = list(re.finditer(json_pattern, content, re.DOTALL))
             if matches:
                 content = matches[-1].group(0)
-                logger.info(f"方法3提取JSON: {content}")
 
             result = json.loads(content)
 
-            # 增强解析容错
+            # 验证返回结果是字典
             if not isinstance(result, dict):
-                result = {"has_ideology": False}
-            if "has_ideology" not in result:
-                result["has_ideology"] = False
+                raise ValueError(f"LLM 返回非字典类型: {type(result)}")
 
             latency = time.time() - start_time
             metrics.record_llm_call(success=True, latency=latency)
@@ -131,31 +139,33 @@ async def call_llm(text: str, matched_context: str = "") -> dict:
         except httpx.TimeoutException as e:
             logger.warning(f"LLM 调用超时 (尝试 {attempt + 1}/{max_retries}): {e}")
             circuit_breaker.record_failure()
+            metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="timeout")
             if attempt < max_retries - 1:
                 await asyncio.sleep(2 ** attempt)
             else:
-                logger.error(f"LLM 调用超时，已达最大重试次数")
-                metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="timeout")
+                raise ServiceUnavailableException("LLM 服务超时")
         except httpx.HTTPStatusError as e:
             logger.error(f"LLM API 返回错误状态 {e.response.status_code}: {e.response.text}")
             circuit_breaker.record_failure()
+            metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type=f"http_{e.response.status_code}")
             if e.response.status_code >= 500 and attempt < max_retries - 1:
                 await asyncio.sleep(2 ** attempt)
             else:
-                metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type=f"http_{e.response.status_code}")
-                break
-        except (KeyError, json.JSONDecodeError) as e:
+                raise ServiceUnavailableException(f"LLM API 错误: {e.response.status_code}")
+        except (KeyError, json.JSONDecodeError, ValueError) as e:
             logger.error(f"LLM 响应解析失败: {e}")
-            # 结构校验：解析失败时返回默认值
-            logger.warning("使用默认降级结果")
-            metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="parse_error")
-            return {"has_ideology": False, "naturalness": "低", "evidence": ""}
-        except Exception as e:
-            logger.error(f"LLM 调用未知错误 (尝试 {attempt + 1}/{max_retries}): {e}")
             circuit_breaker.record_failure()
+            metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="parse_error")
             if attempt < max_retries - 1:
                 await asyncio.sleep(2 ** attempt)
             else:
-                metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="unknown")
+                raise ServiceUnavailableException(f"LLM 响应格式错误: {e}")
+        except Exception as e:
+            logger.error(f"LLM 调用未知错误 (尝试 {attempt + 1}/{max_retries}): {e}")
+            circuit_breaker.record_failure()
+            metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="unknown")
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2 ** attempt)
+            else:
+                raise ServiceUnavailableException(f"LLM 服务异常: {e}")
 
-    return {"has_ideology": False, "naturalness": "低", "evidence": ""}

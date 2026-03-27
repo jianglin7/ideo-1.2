@@ -12,24 +12,43 @@ logger = logging.getLogger(__name__)
 # ── 内存存储，启动时从 Java 端或种子文件加载 ──────────────────────────────────
 
 _store_lock = threading.RLock()
+_lexicon_source = "未知"  # 记录词库来源
+
 
 def _load_seed() -> LexiconData:
+    global _lexicon_source
     url = settings.lexicon_source_url
     if url:
         try:
             resp = httpx.get(url, timeout=10.0)
             resp.raise_for_status()
             data = LexiconData.model_validate(resp.json())
+            _lexicon_source = f"远程: {url}"
             logger.info("词库从远端加载成功：%s，共 %d 个一级分类", url, len(data.categories))
+
+            # 持久化到本地
+            try:
+                local_path = settings.lexicon_seed_path
+                local_path.parent.mkdir(parents=True, exist_ok=True)
+                local_path.write_text(
+                    json.dumps(data.model_dump(), ensure_ascii=False, indent=2),
+                    encoding="utf-8"
+                )
+                logger.info(f"词库已保存到本地: {local_path}")
+            except Exception as e:
+                logger.warning(f"词库保存到本地失败: {e}")
+
             return data
         except Exception as e:
             logger.warning("词库远端加载失败（%s: %s），降级读本地种子文件", url, e)
 
     path: Path = settings.lexicon_seed_path
     if not path.exists():
+        _lexicon_source = "空"
         logger.warning("本地种子文件不存在：%s，词库为空", path)
         return LexiconData()
     data = LexiconData.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    _lexicon_source = f"本地: {path}"
     logger.info("词库从本地种子文件加载：%s，共 %d 个一级分类", path, len(data.categories))
     return data
 
@@ -70,7 +89,10 @@ def build_lexicon_context(max_keywords_per_level2: int = 3) -> str:
 def filter_slice(text: str) -> list[MatchedKeyword]:
     """返回文本中命中的关键词列表（含一级/二级分类），空列表表示未命中。"""
     with _store_lock:
-        return [m for m in _flatten(_store) if m.keyword in text]
+        matched = [m for m in _flatten(_store) if m.keyword in text]
+        if matched:
+            logger.info(f"词库匹配 [来源: {_lexicon_source}] 命中 {len(matched)} 个关键词")
+        return matched
 
 
 # ── CRUD（操作内存，重启后恢复种子数据）──────────────────────────────────────
@@ -148,12 +170,34 @@ def replace_all(categories: list[LexiconLevel1]) -> LexiconData:
 
 def reload_from_source() -> LexiconData:
     """从远端或本地重新加载词库，用于 Webhook 触发刷新。"""
-    global _store
+    global _store, _lexicon_source
     try:
-        new_data = _load_seed()
-        with _store_lock:
-            _store = new_data
-        return _store
+        # 尝试从远程加载
+        url = settings.lexicon_source_url
+        if url:
+            resp = httpx.get(url, timeout=10.0)
+            resp.raise_for_status()
+            new_data = LexiconData.model_validate(resp.json())
+
+            # 更新内存
+            with _store_lock:
+                _store = new_data
+                _lexicon_source = f"远程: {url}"
+
+            # 持久化到本地
+            local_path = settings.lexicon_seed_path
+            local_path.write_text(
+                json.dumps(new_data.model_dump(), ensure_ascii=False, indent=2),
+                encoding="utf-8"
+            )
+            logger.info(f"词库已从远程加载并保存到本地: {local_path}")
+            return _store
+        else:
+            # 无远程 URL，从本地重新加载
+            new_data = _load_seed()
+            with _store_lock:
+                _store = new_data
+            return _store
     except Exception as e:
         logger.error(f"词库刷新失败: {e}")
         with _store_lock:

@@ -1,7 +1,11 @@
 import asyncio
+import logging
+from pathlib import Path
 from app.models.schemas import Slice, SliceAnalysis
 from app.services import lexicon_filter, llm_client
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 _semaphore: asyncio.Semaphore | None = None
 
@@ -11,6 +15,14 @@ def _get_semaphore() -> asyncio.Semaphore:
     if _semaphore is None:
         _semaphore = asyncio.Semaphore(settings.llm_max_concurrency)
     return _semaphore
+
+
+def _load_ideology_prompt() -> str:
+    """加载思政分析提示词"""
+    path = Path(__file__).parent.parent.parent / "prompts" / "ideology_analysis.md"
+    if path.exists():
+        return path.read_text(encoding="utf-8")
+    return "你是一个思政融入度分析助手，请分析以下课堂文本是否包含思政内容。"
 
 
 def _build_matched_context(matched: list[lexicon_filter.MatchedKeyword]) -> str:
@@ -37,8 +49,28 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
 
     # 命中关键词，构建上下文并调用 LLM 精分析
     matched_context = _build_matched_context(matched)
-    async with _get_semaphore():
-        result = await llm_client.call_llm(sl.text, matched_context)
+    system_prompt = _load_ideology_prompt()
+
+    try:
+        async with _get_semaphore():
+            result = await llm_client.call_llm(
+                user_message=sl.text,
+                system_prompt=system_prompt,
+                context=matched_context
+            )
+    except Exception as e:
+        logger.error(f"LLM 调用失败，切片降级处理: {e}")
+        return SliceAnalysis(
+            start_time=sl.start_time,
+            end_time=sl.end_time,
+            text=sl.text,
+            has_ideology=False,
+            dimensions=[],
+            naturalness="低",
+            summary="",
+            evidence=f"LLM 调用失败: {str(e)}",
+            highlights=[],
+        )
 
     has_ideology = bool(result.get("has_ideology", False))
 

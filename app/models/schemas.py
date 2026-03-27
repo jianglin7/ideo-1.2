@@ -12,9 +12,8 @@ class ASRSegment(BaseModel):
 
 
 class ASRInput(BaseModel):
-    course_id: str = ""
     segments: list[ASRSegment]
-    window_seconds: int = Field(default=120, gt=0, description="切片窗口大小（秒）")
+    window_seconds: int = Field(default=60, gt=0, description="切片窗口大小（秒）")
     scoring: "ScoringConfig | None" = None
 
 
@@ -50,12 +49,10 @@ class ScoreDetail(BaseModel):
 
 
 class AnalysisReport(BaseModel):
-    course_id: str
     total_seconds: float
     ideology_seconds: float
     ideology_slices: list[SliceAnalysis]
     score: ScoreDetail
-    blacklist_hits: list[BlacklistHit] = Field(default_factory=list, description="黑名单命中记录")
 
 
 # ── 词库三级结构 ──────────────────────────────────────────────────────────────
@@ -105,12 +102,17 @@ class StanceRule(BaseModel):
     definition: str = Field(description="规则释义")
 
 
-class StanceCheckRequest(BaseModel):
-    """立场研判请求"""
-    text: str = Field(description="待检测文本内容")
+class StanceSegment(BaseModel):
+    """立场研判片段"""
     start_time: float = Field(description="开始时间")
     end_time: float = Field(description="结束时间")
-    rules: list[StanceRule] = Field(description="立场研判规则列表")
+    text: str = Field(description="待检测文本")
+    rule: StanceRule = Field(description="检测规则")
+
+
+class StanceCheckRequest(BaseModel):
+    """立场研判请求"""
+    segments: list[StanceSegment] = Field(description="待检测片段列表（每个片段对应一个规则）")
     sensitivity: Literal["高灵敏度", "均衡模式", "低灵敏度"] = Field(
         default="均衡模式",
         description="大模型研判敏感度"
@@ -125,12 +127,20 @@ class StanceCheckResult(BaseModel):
     evidence: str = Field(description="判定依据")
 
 
-class StanceCheckResponse(BaseModel):
-    """立场研判响应"""
-    text: str = Field(description="原始文本")
+class StanceSegmentResult(BaseModel):
+    """单个片段的立场研判结果"""
     start_time: float = Field(description="开始时间")
     end_time: float = Field(description="结束时间")
-    results: list[StanceCheckResult] = Field(description="各规则的检测结果")
+    text: str = Field(description="原始文本")
+    rule_name: str = Field(description="检测规则名称")
+    is_violation: bool = Field(description="是否违规")
+    confidence: Literal["高", "中", "低"] = Field(description="置信度")
+    evidence: str = Field(description="判定依据")
+
+
+class StanceCheckResponse(BaseModel):
+    """立场研判响应"""
+    results: list[StanceSegmentResult] = Field(description="各片段的检测结果")
 
 
 # ── 黑名单 ──────────────────────────────────────────────────────────────────
@@ -146,10 +156,26 @@ class BlacklistData(BaseModel):
     categories: list[BlacklistCategory] = Field(default_factory=list)
 
 
-class BlacklistHit(BaseModel):
-    """黑名单命中记录"""
+class BlacklistKeyword(BaseModel):
+    """黑名单命中的关键词"""
     category: str = Field(description="实体库名称")
     keyword: str = Field(description="命中的关键词")
+
+
+class BlacklistHit(BaseModel):
+    """黑名单命中记录（按切片聚合）"""
     start_time: float = Field(description="开始时间")
     end_time: float = Field(description="结束时间")
     text: str = Field(description="原始文本内容")
+    keywords: list[BlacklistKeyword] = Field(description="命中的关键词列表")
+
+
+class BlacklistCheckRequest(BaseModel):
+    """黑名单检测请求"""
+    segments: list[ASRSegment] = Field(description="ASR 转录片段列表")
+    window_seconds: int = Field(default=60, gt=0, description="切片窗口大小（秒）")
+
+
+class BlacklistCheckResponse(BaseModel):
+    """黑名单检测响应"""
+    hits: list[BlacklistHit] = Field(description="命中的黑名单记录")
