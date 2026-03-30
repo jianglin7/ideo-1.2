@@ -125,6 +125,12 @@ async def call_llm(
             matches = list(re.finditer(json_pattern, content, re.DOTALL))
             if matches:
                 content = matches[-1].group(0)
+            else:
+                # 如果没有找到 JSON 对象，尝试将整个内容作为 JSON
+                content = content.strip()
+                if not content.startswith('{'):
+                    # 如果不是 JSON，包装成 JSON 对象
+                    content = json.dumps({"content": content})
 
             result = json.loads(content)
 

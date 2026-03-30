@@ -4,7 +4,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
-from app.api.v1.routes import analysis, blacklist, stance
+from app.api.v1.routes import analysis, blacklist, stance, value_judgment
 from app.services import lexicon_filter, llm_client
 
 # 配置日志轮转
@@ -53,6 +53,7 @@ app = FastAPI(title="思政融入度检测 API", version="1.0.0", lifespan=lifes
 app.include_router(analysis.router)
 app.include_router(blacklist.router)
 app.include_router(stance.router)
+app.include_router(value_judgment.router)
 
 
 @app.get("/health")

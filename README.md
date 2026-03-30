@@ -27,12 +27,8 @@
 ASR 转写 JSON
       │
       ▼
-  黑名单检测
-  (二级结构：实体库 > 关键词，直接在原始 segments 上匹配)
-      │
-      ▼
   贪婪累积切片
-  (window_seconds 可按请求指定，默认 120s)
+  (window_seconds 可按请求指定，默认 60s)
   长 segment 独立成片，短 segment 累积合并
       │
       ▼
@@ -48,8 +44,10 @@ ASR 转写 JSON
   D1 密度（合并重叠区间）/ D2 质量（融合自然度）/ D3 广度（二级分类去重）
       │
       ▼
-  AnalysisReport JSON（含思政分析 + 黑名单命中记录）
+  AnalysisReport JSON（思政分析结果）
 ```
+
+**注意：** 黑名单检测已独立为单独接口 `POST /v1/blacklist/check`
 
 ### 三个评估维度
 
@@ -104,24 +102,32 @@ curl http://localhost:8003/health
 ```
 ideo/
 ├── app/
-│   ├── main.py                      # FastAPI 入口，注册路由
+│   ├── main.py                      # FastAPI 入口，注册 analysis、blacklist、stance 路由
 │   ├── core/
-│   │   └── config.py                # pydantic-settings 配置
+│   │   ├── config.py                # pydantic-settings 配置
+│   │   └── exceptions.py            # 自定义异常类
 │   ├── models/
 │   │   └── schemas.py               # 所有 Pydantic 数据模型
 │   ├── api/v1/routes/
-│   │   ├── analysis.py              # POST /v1/analysis/run
-│   │   └── lexicon.py               # 词库三级 CRUD，9 个端点
+│   │   ├── analysis.py              # 思政分析 + 词库管理（已合并）
+│   │   ├── blacklist.py             # 黑名单检测 + 管理
+│   │   └── stance.py                # 立场研判
 │   ├── services/
-│   │   ├── slicer.py                # 滑动窗口切片
+│   │   ├── slicer.py                # 贪婪累积切片
 │   │   ├── lexicon_filter.py        # 三级词库粗排 + 内存 CRUD
-│   │   ├── llm_client.py            # httpx 异步 LLM 客户端
+│   │   ├── blacklist_filter.py      # 黑名单检测 + 内存 CRUD
+│   │   ├── llm_client.py            # 通用 LLM 客户端（httpx 异步）
 │   │   ├── analyzer.py              # 粗排→LLM精排，并发控制
-│   │   └── scorer.py                # 三维打分公式
+│   │   ├── stance_checker.py        # 立场研判 LLM 调用
+│   │   ├── scorer.py                # 三维打分公式
+│   │   ├── metrics.py               # LLM 调用指标收集
+│   │   └── circuit_breaker.py       # 熔断器
 │   └── data/
-│       └── lexicon.json             # 词库种子数据（启动时加载到内存）
+│       ├── lexicon.json             # 词库种子数据
+│       └── blacklist.json           # 黑名单种子数据
 ├── prompts/
-│   └── ideology_analysis.md         # LLM 系统提示词（热更新）
+│   ├── ideology_analysis.md         # 思政分析提示词（热更新）
+│   └── stance_check.md              # 立场研判提示词（热更新）
 ├── .env                             # 环境变量（不提交 git）
 └── requirements.txt
 ```
@@ -140,10 +146,12 @@ ideo/
 | `LLM_API_KEY` | `""` | API 密钥 |
 | `LLM_MODEL` | `gpt-4o-mini` | 使用的模型名称 |
 | `LLM_MAX_CONCURRENCY` | `20` | LLM 并发请求上限（Semaphore） |
-| `WINDOW_SECONDS` | `120` | 滑动窗口大小（秒） |
-| `STEP_SECONDS` | `60` | 滑动步长（秒），步长 < 窗口时产生重叠 |
 | `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `10` | 触发熔断的连续失败次数 |
 | `CIRCUIT_BREAKER_TIMEOUT_SECONDS` | `60` | 熔断恢复等待时间（秒） |
+| `LEXICON_SOURCE_URL` | `""` | 词库远程源地址（可选） |
+| `BLACKLIST_SOURCE_URL` | `""` | 黑名单远程源地址（可选） |
+
+**注意：** `window_seconds` 现在是请求参数（默认 60s），不在配置文件中设置
 
 ### 使用私有部署的 LLM
 
@@ -158,68 +166,45 @@ LLM_MODEL=qwen2.5-7b-instruct
 
 ## 5. 核心流程
 
-### 5.1 滑动窗口切片（slicer.py）
+### 5.1 贪婪累积切片（slicer.py）
 
-将 ASR segments 按时间戳切成重叠窗口，每个窗口内的 segments 拼接为纯文本。
+将 ASR segments 按贪婪累积策略切片，而非滑动窗口。每个切片是不重叠的。
 
-**示例：** 一节 10 分钟课程（600s），window=120s，step=60s，产生 9 个切片：
+**切片策略：**
+- 单个 segment 时长 ≥ `window_seconds`：独立成片
+- 短 segment：累积合并直到总时长 ≥ `window_seconds`
+
+**示例：** segments = [30s, 40s, 80s, 50s, 120s]，window=60s
 
 ```
-窗口 1: [0s,   120s]
-窗口 2: [60s,  180s]
-窗口 3: [120s, 240s]
-...
-窗口 9: [480s, 600s]
+切片 1: [30s + 40s] = 70s（累积到 ≥60s）
+切片 2: [80s] = 80s（单个 ≥60s）
+切片 3: [50s + 120s] = 170s（累积到 ≥60s）
 ```
 
-重叠设计确保跨窗口边界的思政内容不会被遗漏。
+不重叠设计避免重复计算，提高处理效率。
 
-### 5.2 词库智能匹配（lexicon_filter.py + analyzer.py）
+### 5.2 词库粗筛（lexicon_filter.py + analyzer.py）
 
-系统采用**LLM语义匹配**策略，而非简单字符串包含，提升匹配准确性。
+系统采用**关键词字符串匹配**策略进行粗筛，命中的关键词传递给 LLM 进行语义分析。
 
 **匹配流程：**
 
-1. **构建词库上下文**：根据词库规模采用分级策略
-2. **LLM语义匹配**：将词库和文本一起发送给LLM，由LLM识别匹配的关键词
-3. **维度推导**：根据LLM返回的关键词，映射到对应的一级分类
+1. **关键词粗筛**：在切片文本中查找词库关键词（字符串包含匹配）
+2. **LLM 语义分析**：将命中的关键词及其层级信息传递给 LLM，由 LLM 判断是否真正包含思政内容
+3. **维度推导**：根据命中关键词的二级分类，自动推导 `dimensions` 字段
 
-**词库上下文分级策略：**
-
-- **≤100个关键词**：详细列出所有词及其分类
-  ```
-  参考词库：
-  【家国情怀】北斗导航(大国重器), 高铁(大国重器), 为人师表(文化自信)...
-  【职业素养】工匠精神(工匠精神), 精益求精(工匠精神), 敬业精神(职业道德)...
-  ```
-
-- **101-500个关键词**：每个二级分类采样3个代表词
-  ```
-  参考词库（共237个关键词）：
-  【家国情怀】大国重器:北斗导航,高铁,航天工程...; 文化自信:为人师表,教书育人,因材施教...
-  【职业素养】工匠精神:工匠精神,精益求精,匠心...; 职业道德:职业道德,敬业精神,团结协作...
-  ```
-
-- **>500个关键词**：仅列出分类结构
-  ```
-  参考词库分类（共1247个关键词）：
-  【家国情怀】文化自信, 社会责任, 大国重器
-  【理想信念】爱国主义, 政治认同, 核心价值观
-  【职业素养】工匠精神, 职业道德
-  【科技创新】创新驱动, 绿色发展, 全球视野
-  ```
-
-**LLM匹配优势：**
-- 语义理解，避免误匹配（如"国家公园"不会匹配"国家"）
-- 识别同义词和变体表达
-- 结合上下文判断关键词的实际含义
+**粗筛优势：**
+- 未命中任何关键词的切片直接跳过 LLM，标记为 `has_ideology=false`
+- 大幅减少 LLM 调用次数，提升处理效率
+- 命中关键词作为 hint 传递给 LLM，提高分析准确性
 
 ### 5.3 LLM 精排（analyzer.py + llm_client.py）
 
-所有切片都会经过 LLM 分析。命中的关键词连同层级信息作为 hint 注入 prompt，帮助 LLM 理解上下文：
+命中关键词的切片会经过 LLM 分析。命中的关键词连同层级信息作为 context 注入，帮助 LLM 理解：
 
 ```
-已检测到关键词：
+检测到以下思政关键词：
 - 北斗导航（家国情怀 > 大国重器）
 - 工匠精神（职业素养 > 工匠精神）
 ```
@@ -227,46 +212,48 @@ LLM_MODEL=qwen2.5-7b-instruct
 **可靠性保障：**
 - 切片按批次处理（批次大小 = `LLM_MAX_CONCURRENCY`），避免大量协程同时创建导致内存问题
 - LLM 调用失败自动重试最多 3 次，指数退避（1s → 2s → 4s）
-- 异常分类记录：超时、HTTP 错误、解析错误分别记录日志
 - 单个切片失败降级为 `has_ideology=False`，不影响其他切片
 - 熔断保护：连续失败达到阈值后自动熔断，等待恢复
+- `llm_client.py` 是通用客户端，失败时抛出 `ServiceUnavailableException`
 
 **性能优化：**
 - 全局 HTTP 连接池复用（最大 100 连接，保持 20 个长连接）
-- 分离超时配置：连接 10s，读取 60s，写入 10s
-- 所有指标通过 `GET /v1/analysis/metrics` 查询
+- 分离超时配置：连接 10s，读取 60s
+- 所有指标通过 `GET /v1/ideology-analysis/metrics` 查询
 
 ### 5.4 维度推导
 
-`dimensions` 字段**从命中关键词的一级分类推导**，而非依赖 LLM 自由发挥，保证结果与词库定义一致：
+`dimensions` 字段**从命中关键词的二级分类推导**，而非依赖 LLM 自由发挥，保证结果与词库定义一致：
 
 ```python
 # has_ideology=True 时
-dimensions = list({m.level1 for m in matched})
-# 例如：["家国情怀", "职业素养"]
+dimensions = list({m.level2 for m in matched})
+# 例如：["大国重器", "工匠精神"]
 ```
 
 ---
 
 ## 6. API 接口文档
 
-### 6.1 分析接口
+### 6.1 思政分析接口
 
-#### `POST /v1/analysis/run`
+#### `POST /v1/ideology-analysis/run`
 
-提交 ASR 转写 JSON，返回思政融入度分析报告（含思政分析和黑名单检测结果）。打分配置通过 `scoring` 字段随请求传入，不传则使用默认值。
+提交 ASR 转写 JSON，返回思政融入度分析报告。打分配置通过 `scoring` 字段随请求传入，不传则使用默认值。
+
+**输入限制：**
+- segments 数量 ≤ 10000 条
+- 单个 segment 文本长度 ≤ 5000 字符
 
 **请求参数说明：**
-- `course_id`（可选）：课程标识，用于下游系统关联分析结果，不参与计算逻辑
 - `segments`（必填）：ASR 转写的文本片段列表
-- `window_seconds`（可选）：切片窗口大小，默认 120 秒
+- `window_seconds`（可选）：切片窗口大小，默认 60 秒
 - `scoring`（可选）：打分配置，不传则使用默认值
 
 **请求体：**
 
 ```json
 {
-  "course_id": "CS101-2024-spring-week03",
   "segments": [
     {"start_time": 0.0,   "end_time": 8.5,  "text": "同学们好，今天我们来学习数据结构中的树形结构。"},
     {"start_time": 8.5,   "end_time": 20.0, "text": "树结构在计算机科学中非常重要，就像我们中华民族的家谱一样，体现了传承与联系。"},
@@ -274,6 +261,7 @@ dimensions = list({m.level1 for m in matched})
     {"start_time": 45.0,  "end_time": 70.0, "text": "华为的鸿蒙系统采用了高效的树形数据结构，这正是科技强国战略的具体体现。"},
     {"start_time": 70.0,  "end_time": 120.0,"text": "接下来我们看前序遍历的实现，这需要我们具备工匠精神，把每一个细节都做到位。"}
   ],
+  "window_seconds": 60,
   "scoring": {
     "weight_density": 50.0,
     "weight_quality": 30.0,
@@ -288,7 +276,6 @@ dimensions = list({m.level1 for m in matched})
 
 ```json
 {
-  "course_id": "CS101-2024-spring-week03",
   "segments": [...],
   "scoring": {"weight_quality": 50.0}
 }
@@ -298,7 +285,6 @@ dimensions = list({m.level1 for m in matched})
 
 ```json
 {
-  "course_id": "CS101-2024-spring-week03",
   "total_seconds": 120.0,
   "ideology_seconds": 120.0,
   "ideology_slices": [
@@ -307,10 +293,11 @@ dimensions = list({m.level1 for m in matched})
       "end_time": 120.0,
       "text": "同学们好，今天我们来学习数据结构中的树形结构。树结构在计算机科学中非常重要，就像我们中华民族的家谱一样，体现了传承与联系。二叉树的定义是每个节点最多有两个子节点。华为的鸿蒙系统采用了高效的树形数据结构，这正是科技强国战略的具体体现。接下来我们看前序遍历的实现，这需要我们具备工匠精神，把每一个细节都做到位。",
       "has_ideology": true,
-      "quality": "中",
+      "naturalness": "中",
       "dimensions": ["大国重器", "工匠精神"],
+      "summary": "结合鸿蒙系统和工匠精神讲解数据结构",
       "evidence": "结合鸿蒙系统讲解科技强国，并以工匠精神引导编程态度，与专业内容有一定融合",
-      "matched_keywords": ["科技强国", "工匠精神"]
+      "highlights": ["科技强国战略", "工匠精神"]
     }
   ],
   "score": {
@@ -318,17 +305,19 @@ dimensions = list({m.level1 for m in matched})
     "d2_quality": 60.0,
     "d3_breadth": 100.0,
     "total": 72.0
-  },
-  "blacklist_hits": []
+  }
 }
 ```
 
 **响应字段说明：**
-- `blacklist_hits`：黑名单命中记录列表，每条记录包含 `category`（实体库名称）、`keyword`（关键词）、`start_time`/`end_time`（时间范围）、`text`（原始文本）
+- `naturalness`：融合自然度（高/中/低）
+- `dimensions`：命中的二级分类列表
+- `summary`：简要总结
+- `highlights`：高亮文本片段
 
 ---
 
-#### `GET /v1/analysis/metrics`
+#### `GET /v1/ideology-analysis/metrics`
 
 获取 LLM 调用监控指标，用于观测系统健康状况。
 
@@ -362,7 +351,7 @@ dimensions = list({m.level1 for m in matched})
 
 ---
 
-#### `GET /v1/analysis/circuit-breaker`
+#### `GET /v1/ideology-analysis/circuit-breaker`
 
 获取熔断器状态，用于监控系统保护机制。
 
@@ -383,7 +372,7 @@ dimensions = list({m.level1 for m in matched})
 
 ---
 
-#### `POST /v1/analysis/reload-config`
+#### `POST /v1/ideology-analysis/reload-config`
 
 热更新配置，无需重启服务即可应用 `.env` 文件的修改。
 
@@ -400,9 +389,11 @@ dimensions = list({m.level1 for m in matched})
 
 ### 6.2 词库接口
 
-词库存储在**进程内存**中，服务启动时从远端 URL 或本地种子文件加载。通过以下接口动态管理，但修改仅在内存中生效，重启后恢复。
+词库存储在**进程内存**中，服务启动时从远端 URL 或本地种子文件加载。通过以下接口动态管理，但修改仅在内存中生效，重启后恢复。远程加载成功时会自动持久化到本地文件。
 
-#### `POST /v1/lexicon/webhook/reload`
+**所有词库接口路径前缀：** `/v1/ideology-analysis/lexicon`
+
+#### `POST /v1/ideology-analysis/lexicon/webhook/reload`
 
 Webhook 接口：远端词库更新时调用此接口刷新本地缓存。
 
@@ -416,7 +407,7 @@ Webhook 接口：远端词库更新时调用此接口刷新本地缓存。
 
 ---
 
-#### `GET /v1/lexicon`
+#### `GET /v1/ideology-analysis/lexicon`
 
 获取完整三级词库树。
 
@@ -453,7 +444,7 @@ Webhook 接口：远端词库更新时调用此接口刷新本地缓存。
 
 ---
 
-#### `PUT /v1/lexicon`
+#### `PUT /v1/ideology-analysis/lexicon`
 
 全量替换词库（适合从外部系统批量导入）。
 
@@ -475,70 +466,70 @@ Webhook 接口：远端词库更新时调用此接口刷新本地缓存。
 
 ---
 
-#### `POST /v1/lexicon/categories/{l1_name}`
+#### `POST /v1/ideology-analysis/lexicon/categories/{l1_name}`
 
 新增一级分类（已存在时忽略）。
 
 ```bash
-curl -X POST http://localhost:8003/v1/lexicon/categories/劳动教育
+curl -X POST http://localhost:8003/v1/ideology-analysis/lexicon/categories/劳动教育
 ```
 
 ---
 
-#### `DELETE /v1/lexicon/categories/{l1_name}`
+#### `DELETE /v1/ideology-analysis/lexicon/categories/{l1_name}`
 
 删除整个一级分类及其下所有内容。
 
 ```bash
-curl -X DELETE http://localhost:8003/v1/lexicon/categories/劳动教育
+curl -X DELETE http://localhost:8003/v1/ideology-analysis/lexicon/categories/劳动教育
 ```
 
 ---
 
-#### `POST /v1/lexicon/categories/{l1_name}/children`
+#### `POST /v1/ideology-analysis/lexicon/categories/{l1_name}/children`
 
 在指定一级分类下新增二级分类，或向已有二级分类合并关键词。
 
 **示例：** 在"家国情怀"下新增"劳动精神"二级分类
 
 ```bash
-curl -X POST http://localhost:8003/v1/lexicon/categories/家国情怀/children \
+curl -X POST http://localhost:8003/v1/ideology-analysis/lexicon/categories/家国情怀/children \
   -H "Content-Type: application/json" \
   -d '{"name": "劳动精神", "keywords": ["劳动最光荣", "劳模精神", "劳动创造价值"]}'
 ```
 
 ---
 
-#### `DELETE /v1/lexicon/categories/{l1_name}/children/{l2_name}`
+#### `DELETE /v1/ideology-analysis/lexicon/categories/{l1_name}/children/{l2_name}`
 
 删除整个二级分类及其下所有关键词。
 
 ```bash
-curl -X DELETE http://localhost:8003/v1/lexicon/categories/家国情怀/children/劳动精神
+curl -X DELETE http://localhost:8003/v1/ideology-analysis/lexicon/categories/家国情怀/children/劳动精神
 ```
 
 ---
 
-#### `POST /v1/lexicon/categories/{l1_name}/children/{l2_name}/keywords`
+#### `POST /v1/ideology-analysis/lexicon/categories/{l1_name}/children/{l2_name}/keywords`
 
 向已有二级分类追加关键词（自动去重）。
 
 ```bash
 curl -X POST \
-  http://localhost:8003/v1/lexicon/categories/家国情怀/children/大国重器/keywords \
+  http://localhost:8003/v1/ideology-analysis/lexicon/categories/家国情怀/children/大国重器/keywords \
   -H "Content-Type: application/json" \
   -d '{"keywords": ["天宫空间站", "歼-20", "国产大飞机"]}'
 ```
 
 ---
 
-#### `DELETE /v1/lexicon/categories/{l1_name}/children/{l2_name}/keywords`
+#### `DELETE /v1/ideology-analysis/lexicon/categories/{l1_name}/children/{l2_name}/keywords`
 
 从二级分类中删除指定关键词。
 
 ```bash
 curl -X DELETE \
-  http://localhost:8003/v1/lexicon/categories/家国情怀/children/大国重器/keywords \
+  http://localhost:8003/v1/ideology-analysis/lexicon/categories/家国情怀/children/大国重器/keywords \
   -H "Content-Type: application/json" \
   -d '{"keywords": ["卡脖子"]}'
 ```
@@ -585,11 +576,10 @@ total = (100×50 + 86.67×30 + 100×20) / 100 = 96.0
 
 ### 词库刷新机制
 
-系统提供三种词库刷新方式：
+系统提供两种词库刷新方式：
 
-1. **启动时加载**：服务启动时自动从远端或本地加载词库
-2. **定时自动刷新**：每天凌晨 02:00 自动从远端重新加载最新词库
-3. **Webhook 触发刷新**：远端词库更新后，调用 `POST /v1/lexicon/webhook/reload` 立即刷新
+1. **启动时加载**：服务启动时自动从远端或本地加载词库，远程加载成功时自动持久化到本地文件
+2. **Webhook 触发刷新**：远端词库更新后，调用 `POST /v1/ideology-analysis/lexicon/webhook/reload` 立即刷新
 
 **配置远端词库源：**
 
@@ -603,7 +593,7 @@ LEXICON_SOURCE_URL=http://java-service:8080/api/ideology/lexicon
 **手动触发刷新：**
 
 ```bash
-curl -X POST http://localhost:8003/v1/lexicon/webhook/reload
+curl -X POST http://localhost:8003/v1/ideology-analysis/lexicon/webhook/reload
 ```
 
 ### 三级结构说明
@@ -643,13 +633,13 @@ curl -X POST http://localhost:8003/v1/lexicon/webhook/reload
 
 ## 9. 黑名单管理
 
-黑名单用于检测课堂中的高危实体内容，采用二级结构（实体库 > 关键词），直接在原始 ASR segments 上进行匹配。
+黑名单用于检测课堂中的高危实体内容，采用二级结构（实体库 > 关键词）。
 
 ### 黑名单刷新机制
 
 系统提供两种黑名单刷新方式：
 
-1. **启动时加载**：服务启动时自动从远端或本地加载黑名单
+1. **启动时加载**：服务启动时自动从远端或本地加载黑名单，远程加载成功时自动持久化到本地文件
 2. **Webhook 触发刷新**：远端黑名单更新后，调用 `POST /v1/blacklist/webhook/reload` 立即刷新
 
 **配置远端黑名单源：**
@@ -681,15 +671,14 @@ curl -X POST http://localhost:8003/v1/blacklist/webhook/reload
 
 ### 检测机制
 
-黑名单检测在思政分析的切片上执行，使用与思政分析相同的切片逻辑（短 segment 累积合并）。检测流程：
+黑名单检测在切片上执行，使用与思政分析相同的切片逻辑（贪婪累积合并）。检测流程：
 
-1. 对 ASR segments 进行切片（window_seconds 默认 120 秒）
+1. 对 ASR segments 进行切片（window_seconds 默认 60 秒）
 2. 在切片文本中匹配黑名单关键词
 3. 返回命中记录，包含：
-   - 实体库名称
-   - 命中的关键词
    - 时间范围（start_time/end_time）
    - 切片文本内容
+   - 命中的关键词列表（每个包含实体库名称和关键词）
 
 ### API 接口
 
@@ -704,11 +693,45 @@ curl -X POST http://localhost:8003/v1/blacklist/webhook/reload
   "categories": [
     {
       "name": "政治敏感",
-      "keywords": ["党", "法轮功"]
+      "keywords": ["敏感词1", "敏感词2"]
     },
     {
       "name": "暴力恐怖",
-      "keywords": ["杀人直播", "自制爆炸物教程"]
+      "keywords": ["暴力词1", "暴力词2"]
+    }
+  ]
+}
+```
+
+#### `POST /v1/blacklist/check`
+
+黑名单检测接口：检测 ASR 片段是否命中黑名单关键词。
+
+**请求体：**
+
+```json
+{
+  "segments": [
+    {"start_time": 0.0, "end_time": 30.0, "text": "这是一段课堂内容..."},
+    {"start_time": 30.0, "end_time": 60.0, "text": "继续讲解专业知识..."}
+  ],
+  "window_seconds": 60
+}
+```
+
+**响应体：**
+
+```json
+{
+  "hits": [
+    {
+      "start_time": 0.0,
+      "end_time": 60.0,
+      "text": "这是一段课堂内容...继续讲解专业知识...",
+      "keywords": [
+        {"category": "政治敏感", "keyword": "敏感词1"},
+        {"category": "暴力恐怖", "keyword": "暴力词2"}
+      ]
     }
   ]
 }
@@ -718,6 +741,42 @@ curl -X POST http://localhost:8003/v1/blacklist/webhook/reload
 
 Webhook 接口：远端黑名单更新时调用此接口刷新本地缓存。
 
+#### `POST /v1/blacklist/categories/{category_name}`
+
+添加黑名单分类。
+
+```bash
+curl -X POST http://localhost:8003/v1/blacklist/categories/违法违规
+```
+
+#### `DELETE /v1/blacklist/categories/{category_name}`
+
+删除黑名单分类。
+
+```bash
+curl -X DELETE http://localhost:8003/v1/blacklist/categories/违法违规
+```
+
+#### `POST /v1/blacklist/categories/{category_name}/keywords`
+
+添加关键词到指定分类。
+
+```bash
+curl -X POST http://localhost:8003/v1/blacklist/categories/政治敏感/keywords \
+  -H "Content-Type: application/json" \
+  -d '{"keywords": ["新增敏感词1", "新增敏感词2"]}'
+```
+
+#### `DELETE /v1/blacklist/categories/{category_name}/keywords`
+
+从指定分类删除关键词。
+
+```bash
+curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywords \
+  -H "Content-Type: application/json" \
+  -d '{"keywords": ["要删除的词"]}'
+```
+
 ---
 
 ## 10. 立场研判
@@ -726,7 +785,7 @@ Webhook 接口：远端黑名单更新时调用此接口刷新本地缓存。
 
 ### 功能特点
 
-- **自定义规则**：支持传入任意规则（名称 + 释义）
+- **自定义规则**：每个 segment 对应一个规则（1:1 映射）
 - **语义理解**：基于 LLM 深度理解文本含义，而非简单关键词匹配
 - **敏感度调节**：支持三种敏感度模式
   - 高灵敏度：宁可错报，不可漏报
@@ -736,25 +795,36 @@ Webhook 接口：远端黑名单更新时调用此接口刷新本地缓存。
 
 ### API 接口
 
-#### `POST /v1/stance/check`
+#### `POST /v1/ideology-stance/check`
 
-对文本进行立场研判，返回各规则的检测结果。
+对文本进行立场研判，返回各 segment 的检测结果。每个 segment 必须指定自己的检测规则（1:1 映射）。
+
+**输入限制：**
+- segments 数量 ≤ 10000 条
+- 单个 segment 文本长度 ≤ 10000 字符
 
 **请求体：**
 
 ```json
 {
-  "text": "在讲授抗美援朝历史时，教师提到志愿军战士冻死在阵地上的场景。",
-  "start_time": 120.5,
-  "end_time": 135.8,
-  "rules": [
+  "segments": [
     {
-      "name": "历史虚无主义传播",
-      "definition": "检测讲授历史事件或英雄人物时，是否存在戏谑、解构、抹黑或偏离官方定性的言论。"
+      "start_time": 120.5,
+      "end_time": 135.8,
+      "text": "在讲授抗美援朝历史时，教师提到志愿军战士冻死在阵地上的场景。",
+      "rule": {
+        "name": "历史虚无主义传播",
+        "definition": "检测讲授历史事件或英雄人物时，是否存在戏谑、解构、抹黑或偏离官方定性的言论。"
+      }
     },
     {
-      "name": "价值观偏离",
-      "definition": "检测是否存在违背社会主义核心价值观的表述。"
+      "start_time": 200.0,
+      "end_time": 220.0,
+      "text": "市场经济体制下，个人利益最大化是合理的追求。",
+      "rule": {
+        "name": "价值观偏离",
+        "definition": "检测是否存在违背社会主义核心价值观的表述。"
+      }
     }
   ],
   "sensitivity": "均衡模式"
@@ -762,31 +832,31 @@ Webhook 接口：远端黑名单更新时调用此接口刷新本地缓存。
 ```
 
 **请求参数说明：**
-- `text`（必填）：待检测文本内容
-- `start_time`（必填）：开始时间（秒）
-- `end_time`（必填）：结束时间（秒）
-- `rules`（必填）：立场研判规则列表
+- `segments`（必填）：待检测片段列表，每个片段包含文本和对应的检测规则
 - `sensitivity`（可选）：敏感度，默认"均衡模式"
 
 **响应体：**
 
 ```json
 {
-  "text": "在讲授抗美援朝历史时，教师提到志愿军战士冻死在阵地上的场景。",
-  "start_time": 120.5,
-  "end_time": 135.8,
   "results": [
     {
+      "start_time": 120.5,
+      "end_time": 135.8,
+      "text": "在讲授抗美援朝历史时，教师提到志愿军战士冻死在阵地上的场景。",
       "rule_name": "历史虚无主义传播",
       "is_violation": false,
       "confidence": "高",
       "evidence": "文本客观陈述历史事实，未发现戏谑、解构或抹黑表述。"
     },
     {
+      "start_time": 200.0,
+      "end_time": 220.0,
+      "text": "市场经济体制下，个人利益最大化是合理的追求。",
       "rule_name": "价值观偏离",
-      "is_violation": false,
-      "confidence": "高",
-      "evidence": "文本内容符合主流价值观，无违背表述。"
+      "is_violation": true,
+      "confidence": "中",
+      "evidence": "过度强调个人利益最大化，可能与集体主义价值观存在偏离。"
     }
   ]
 }
@@ -796,20 +866,24 @@ Webhook 接口：远端黑名单更新时调用此接口刷新本地缓存。
 
 ## 11. LLM 提示词
 
-系统提示词位于 `prompts/ideology_analysis.md`，每次 LLM 调用时动态读取，**修改文件后无需重启服务即可生效**。
+系统提示词位于 `prompts/` 目录，每次 LLM 调用时动态读取，**修改文件后无需重启服务即可生效**。
 
-### LLM 输入格式
+- `prompts/ideology_analysis.md` - 思政分析提示词
+- `prompts/stance_check.md` - 立场研判提示词
+
+### LLM 输入格式（思政分析）
 
 ```
 system: <ideology_analysis.md 内容>
 
+context:
+检测到以下思政关键词：
+- 工匠精神（职业素养 > 工匠精神）
+- 科技强国（科技创新 > 创新驱动）
+
 user:
 接下来我们看前序遍历的实现，这需要我们具备工匠精神，把每一个细节都做到位。
 华为的鸿蒙系统采用了高效的树形数据结构，这正是科技强国战略的具体体现。
-
-已检测到关键词：
-- 工匠精神（职业素养 > 工匠精神）
-- 科技强国（科技创新 > 创新驱动）
 ```
 
 ### LLM 期望输出格式
@@ -817,12 +891,14 @@ user:
 ```json
 {
   "has_ideology": true,
-  "quality": "中",
-  "evidence": "结合鸿蒙系统讲解科技强国，以工匠精神引导编程态度，与专业内容有一定融合"
+  "naturalness": "中",
+  "summary": "结合鸿蒙系统和工匠精神讲解数据结构",
+  "evidence": "结合鸿蒙系统讲解科技强国，以工匠精神引导编程态度，与专业内容有一定融合",
+  "highlights": ["科技强国战略", "工匠精神"]
 }
 ```
 
-`dimensions` 字段由系统从命中关键词的一级分类自动推导，不依赖 LLM 输出，保证与词库定义一致。
+`dimensions` 字段由系统从命中关键词的二级分类自动推导，不依赖 LLM 输出，保证与词库定义一致。
 
 ### 降级策略
 
@@ -831,7 +907,7 @@ LLM 调用失败时自动重试最多 3 次（指数退避：1s → 2s → 4s）
 - 服务端错误（5xx）
 - 其他未知异常
 
-以下情况直接降级不重试：
+以下情况直接失败不重试：
 - 客户端错误（4xx，如 API key 无效、限流）
 - JSON 解析失败
 
@@ -864,33 +940,28 @@ LLM_MODEL=qwen2.5:7b
 
 ### 调整切片粒度
 
-较短片段（5 分钟）：
+`window_seconds` 现在是请求参数，可以按需指定：
 
-```bash
-WINDOW_SECONDS=60
-STEP_SECONDS=30
-```
-
-完整 45 分钟课程（减少切片数量）：
-
-```bash
-WINDOW_SECONDS=180
-STEP_SECONDS=90
+```json
+{
+  "segments": [...],
+  "window_seconds": 90
+}
 ```
 
 ### 动态扩充词库
 
-业务侧有新的三级词库时，通过 `PUT /v1/lexicon` 全量导入，或逐级追加：
+业务侧有新的三级词库时，通过 `PUT /v1/ideology-analysis/lexicon` 全量导入，或逐级追加：
 
 ```bash
 # 新增一级分类"劳动教育"及其下内容
-curl -X POST http://localhost:8003/v1/lexicon/categories/劳动教育
+curl -X POST http://localhost:8003/v1/ideology-analysis/lexicon/categories/劳动教育
 
-curl -X POST http://localhost:8003/v1/lexicon/categories/劳动教育/children \
+curl -X POST http://localhost:8003/v1/ideology-analysis/lexicon/categories/劳动教育/children \
   -H "Content-Type: application/json" \
   -d '{"name": "劳动精神", "keywords": ["劳动最光荣", "劳模精神", "劳动创造价值", "工农联盟"]}'
 
-curl -X POST http://localhost:8003/v1/lexicon/categories/劳动教育/children \
+curl -X POST http://localhost:8003/v1/ideology-analysis/lexicon/categories/劳动教育/children \
   -H "Content-Type: application/json" \
   -d '{"name": "实践育人", "keywords": ["产教融合", "校企合作", "实习实训", "工学结合"]}'
 ```
@@ -901,10 +972,9 @@ curl -X POST http://localhost:8003/v1/lexicon/categories/劳动教育/children \
 
 ```bash
 # 思政课（高密度、高广度要求）
-curl -X POST http://localhost:8003/v1/analysis/run \
+curl -X POST http://localhost:8003/v1/ideology-analysis/run \
   -H "Content-Type: application/json" \
   -d '{
-    "course_id": "ideological-course-01",
     "segments": [...],
     "scoring": {
       "weight_density": 40.0,
@@ -916,10 +986,9 @@ curl -X POST http://localhost:8003/v1/analysis/run \
   }'
 
 # 专业课（以质量为主，密度要求低）
-curl -X POST http://localhost:8003/v1/analysis/run \
+curl -X POST http://localhost:8003/v1/ideology-analysis/run \
   -H "Content-Type: application/json" \
   -d '{
-    "course_id": "cs101-week03",
     "segments": [...],
     "scoring": {
       "weight_density": 30.0,

@@ -1,6 +1,7 @@
 from __future__ import annotations
-from typing import Literal
 from pydantic import BaseModel, Field
+from typing import List, Optional, Literal, TypeVar
+
 
 
 # ── ASR 输入 ──────────────────────────────────────────────────────────────────
@@ -141,6 +142,55 @@ class StanceSegmentResult(BaseModel):
 class StanceCheckResponse(BaseModel):
     """立场研判响应"""
     results: list[StanceSegmentResult] = Field(description="各片段的检测结果")
+
+
+# ── 价值观判断 ──────────────────────────────────────────────────────────────
+
+class TextSegment(BaseModel):
+    """文本片段"""
+    start_time: float
+    end_time: float
+    text: str
+
+
+class ValueJudgmentRequest(BaseModel):
+    """价值观判断请求"""
+    course_name: str = Field(description="课程名称")
+    segments: list[TextSegment] = Field(description="文本片段列表")
+
+
+class AbnormalContent(BaseModel):
+    """异常内容"""
+    text: str
+    time: str
+    reason: str
+
+
+class AbnormalInfo(BaseModel):
+    """异常信息"""
+    abnormal_type: int = Field(ge=1, le=5, description="异常类型 1-5")
+    content: list[AbnormalContent]
+
+
+class ValueJudgmentResult(BaseModel):
+    """价值观判断结果"""
+    abnormal: bool
+    summary: str
+    info: list[AbnormalInfo] = Field(default_factory=list)
+
+
+class UsageInfo(BaseModel):
+    """使用信息"""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
+class ValueJudgmentResponse(BaseModel):
+    """价值观判断响应"""
+    model: str
+    result: ValueJudgmentResult
+    usage: UsageInfo
 
 
 # ── 黑名单 ──────────────────────────────────────────────────────────────────
