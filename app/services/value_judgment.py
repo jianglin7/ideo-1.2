@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Tuple
 import time
 from contextlib import contextmanager
 
-from app.models.entities import ValueJudgmentRequestObject
+from app.models.schemas import ValueJudgmentRequestObject
 from app.services.prompts import load_prompt
 from app.utils.helpers import (
     build_part_lines, parse_json_relaxed, sum_two_usage, sanitize_text_segments_simple
@@ -196,7 +196,7 @@ async def _initial_check_part(*, system_prompt: str, part_lines: List[str], cour
     返回: (candidates, usage, has_abnormal_field)
     has_abnormal_field: 是否包含abnormal字段（False表示缺少abnormal字段）
     """
-    system_prompt = system_prompt.replace("{{course_name}}", course_name)
+    # 不再替换 system_prompt 中的课程名称,保持 system_prompt 不变以利用缓存
 
     # 从 part_lines 中提取时间和文本
     input_time = "0-0"
@@ -211,19 +211,23 @@ async def _initial_check_part(*, system_prompt: str, part_lines: List[str], cour
         else:
             texts_only.append(line)
 
-    # 在用户提示词前添加上下文说明（不包含时间）
-    context_header = "以下是课堂教学内容片段，请按照规则进行价值观异常分析：\n\n"
+    # 在用户提示词中添加课程名称和内容
+    context_header = f"课程名称: {course_name}\n\n以下是课堂教学内容片段，请按照规则进行价值观异常分析：\n\n"
     user_prompt = context_header + "\n".join(texts_only) if texts_only else "空内容"
 
     log.debug(f"[初检请求] 课程: {course_name}, 行数: {len(part_lines)}")
     # log.info(f"[初检输入文本]\n{user_prompt}")
 
-    content, usage = await chat_raw(
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        max_tokens=3072,
-        temperature=0.0
-    )
+    try:
+        content, usage = await chat_raw(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            max_tokens=3072,
+            temperature=0.0
+        )
+    except Exception as e:
+        log.error(f"[初检] LLM调用失败: {e}")
+        return [], {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}, True
 
     log.debug(f"[初检响应] tokens: {usage}")
     log.info(f"[初检原始内容]\n{content}")
@@ -428,17 +432,25 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
 
         course_name_str = req.course_name if (req.course_name and req.course_name.strip()) else "未知课程"
 
-        # 创建初检任务，最多10条并发
+        # 创建初检任务
         initial_tasks = []
         for line in all_lines:
             initial_tasks.append(
-                asyncio.create_task(_initial_check_part(system_prompt=system_prompt, part_lines=[line], course_name=course_name_str))
+                _initial_check_part(system_prompt=system_prompt, part_lines=[line], course_name=course_name_str)
             )
 
-    # Stage 1: 并发初检
-    with StageTimer("Stage 1: 并发初检 (LLM)"):
-        initial_results = await asyncio.gather(*initial_tasks)
+    # Stage 1: 批量并发初检 (LLM)
+    with StageTimer("Stage 1: 批量并发初检 (LLM)"):
         total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        initial_results = []
+
+        # 批量执行,每批最多50个任务
+        BATCH_SIZE = 50
+        for i in range(0, len(initial_tasks), BATCH_SIZE):
+            batch = initial_tasks[i:i + BATCH_SIZE]
+            batch_results = await asyncio.gather(*batch)
+            initial_results.extend(batch_results)
+
         for _, u, _ in initial_results:
             total_usage = sum_two_usage(total_usage, u)
 
@@ -516,11 +528,11 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
 
             # Parse time from "start-end" format to separate fields
             time_str = item["time"]
-            start_time, end_time = 0.0, 0.0
+            start_time, end_time = "0", "0"
             if "-" in time_str:
                 parts = time_str.split("-")
-                start_time = float(parts[0])
-                end_time = float(parts[1])
+                start_time = parts[0]
+                end_time = parts[1]
 
             type_buckets[t_id].append({
                 "text": item["text"],

@@ -4,7 +4,7 @@ from app.models.schemas import (
     LexiconData, Level2UpsertRequest, KeywordsModifyRequest, LexiconReplaceRequest
 )
 from app.services import slicer, analyzer, scorer, lexicon_filter
-from app.services.metrics import metrics
+from app.services.metrics import metrics, track_service_call
 from app.services.circuit_breaker import circuit_breaker
 from app.core.config import reload_settings
 from app.core.exceptions import BadRequestException, ServiceUnavailableException, NotFoundException
@@ -14,6 +14,7 @@ router = APIRouter(prefix="/v1/ideology-analysis", tags=["ideology-analysis"])
 # 输入限制
 MAX_SEGMENTS = 10000  # 最大 segment 数量
 MAX_SEGMENT_TEXT_LENGTH = 5000  # 单个 segment 最大字符数
+MAX_WINDOW_SECONDS = 600  # 最大窗口时长（秒）
 
 
 def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
@@ -36,19 +37,33 @@ def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
 
 
 @router.post("/run", response_model=AnalysisReport)
+@track_service_call("ideology_analysis")
 async def run_analysis(body: ASRInput) -> AnalysisReport:
     # 参数验证
     if not body.segments:
         raise BadRequestException("segments 不能为空")
     if len(body.segments) > MAX_SEGMENTS:
         raise BadRequestException(f"segments 数量不能超过 {MAX_SEGMENTS}")
+    if body.window_seconds > MAX_WINDOW_SECONDS:
+        raise BadRequestException(f"window_seconds 不能超过 {MAX_WINDOW_SECONDS}")
 
-    # 验证单个 segment 文本长度
+    # 验证单个 segment
     for i, seg in enumerate(body.segments):
+        if not seg.text.strip():
+            raise BadRequestException(f"segment[{i}] 文本不能为空")
         if len(seg.text) > MAX_SEGMENT_TEXT_LENGTH:
             raise BadRequestException(
                 f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {MAX_SEGMENT_TEXT_LENGTH}"
             )
+        try:
+            start = float(seg.start_time)
+            end = float(seg.end_time)
+            if start < 0 or end < 0:
+                raise BadRequestException(f"segment[{i}] 时间不能为负数")
+            if start >= end:
+                raise BadRequestException(f"segment[{i}] start_time 必须小于 end_time")
+        except (ValueError, TypeError):
+            raise BadRequestException(f"segment[{i}] 时间格式错误")
 
     # 检查熔断器状态
     if circuit_breaker.is_open:
@@ -69,8 +84,8 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
     ideology_seconds = _merge_ideology_seconds(results)
     score = scorer.compute_score(results, total_seconds, cfg)
     return AnalysisReport(
-        total_seconds=str(total_seconds),
-        ideology_seconds=str(ideology_seconds),
+        total_seconds=f"{total_seconds:.2f}",
+        ideology_seconds=f"{ideology_seconds:.2f}",
         ideology_slices=[s for s in results if s.has_ideology],
         score=score,
     )

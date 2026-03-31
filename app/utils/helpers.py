@@ -10,25 +10,24 @@ def build_part_lines(segments: List[Any], window_seconds: float = 240.0) -> List
     current_start = None
     current_end = 0
 
-    # print(f"\n[合并调试] 开始合并，窗口: {window_seconds}s，总片段数: {len(segments)}")
-
     for idx, seg in enumerate(segments):
         start_time = getattr(seg, 'start_time', 0) if hasattr(seg, 'start_time') else seg.get('start_time', 0)
         end_time = getattr(seg, 'end_time', 0) if hasattr(seg, 'end_time') else seg.get('end_time', 0)
         text = getattr(seg, 'text', '') if hasattr(seg, 'text') else seg.get('text', '')
+
+        # 转换为 float
+        start_time = float(start_time)
+        end_time = float(end_time)
 
         if current_start is None:
             # 第一个片段
             current_start = start_time
             current_text = text
             current_end = end_time
-            # print(f"[合并] 片段{idx}: 初始化, 时间: {current_start:.2f}-{current_end:.2f}, 长度: {current_end - current_start:.2f}s")
         else:
             # 检查加入这个片段后是否会超过窗口
             new_end = end_time
             duration = new_end - current_start
-            # print(f"[合并] 片段{idx}: 检查, 新时间: {current_start:.2f}-{new_end:.2f}, 长度: {duration:.2f}s")
-
             if duration > window_seconds:
                 # 超过窗口，输出当前累积，开始新的
                 print(f"[合并] 片段{idx}: 超过窗口! 输出短句, 长度: {current_end - current_start:.2f}s")
@@ -36,19 +35,14 @@ def build_part_lines(segments: List[Any], window_seconds: float = 240.0) -> List
                 current_start = start_time
                 current_text = text
                 current_end = end_time
-                # print(f"[合并] 片段{idx}: 开始新累积, 时间: {current_start:.2f}-{current_end:.2f}")
             else:
                 # 未超过，继续累积
                 current_text += " " + text if current_text else text
                 current_end = end_time
-                # print(f"[合并] 片段{idx}: 继续累积, 时间: {current_start:.2f}-{current_end:.2f}, 长度: {current_end - current_start:.2f}s")
 
     # 剩余内容
     if current_text and current_start is not None:
-        # print(f"[合并] 输出剩余: 长度: {current_end - current_start:.2f}s")
         lines.append(current_text)
-
-    # print(f"[合并调试] 完成，共生成 {len(lines)} 条短句\n")
     return lines
 
 

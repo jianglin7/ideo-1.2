@@ -95,7 +95,21 @@ def filter_slice(text: str) -> list[MatchedKeyword]:
         return matched
 
 
-# ── CRUD（操作内存，重启后恢复种子数据）──────────────────────────────────────
+# ── CRUD（操作内存，自动持久化到本地文件）──────────────────────────────────────
+
+def _persist_to_local():
+    """持久化当前词库到本地文件"""
+    try:
+        local_path = settings.lexicon_seed_path
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_text(
+            json.dumps(_store.model_dump(), ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        logger.info(f"词库已持久化到本地: {local_path}")
+    except Exception as e:
+        logger.error(f"词库持久化失败: {e}")
+
 
 def get_data() -> LexiconData:
     with _store_lock:
@@ -106,12 +120,14 @@ def add_category(name: str) -> LexiconData:
     with _store_lock:
         if not any(l1.name == name for l1 in _store.categories):
             _store.categories.append(LexiconLevel1(name=name))
+        _persist_to_local()
         return _store
 
 
 def delete_category(l1_name: str) -> LexiconData:
     with _store_lock:
         _store.categories = [l1 for l1 in _store.categories if l1.name != l1_name]
+        _persist_to_local()
         return _store
 
 
@@ -122,8 +138,10 @@ def upsert_level2(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconDat
                 for l2 in l1.children:
                     if l2.name == l2_name:
                         l2.keywords = list(dict.fromkeys(l2.keywords + keywords))
+                        _persist_to_local()
                         return _store
                 l1.children.append(LexiconLevel2(name=l2_name, keywords=keywords))
+                _persist_to_local()
                 return _store
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
 
@@ -133,6 +151,7 @@ def delete_level2(l1_name: str, l2_name: str) -> LexiconData:
         for l1 in _store.categories:
             if l1.name == l1_name:
                 l1.children = [l2 for l2 in l1.children if l2.name != l2_name]
+                _persist_to_local()
                 return _store
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
 
@@ -144,6 +163,7 @@ def add_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconData
                 for l2 in l1.children:
                     if l2.name == l2_name:
                         l2.keywords = list(dict.fromkeys(l2.keywords + keywords))
+                        _persist_to_local()
                         return _store
                 raise KeyError(f"二级分类 '{l2_name}' 不存在")
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
@@ -157,6 +177,7 @@ def delete_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconD
                 for l2 in l1.children:
                     if l2.name == l2_name:
                         l2.keywords = [k for k in l2.keywords if k not in kw_set]
+                        _persist_to_local()
                         return _store
                 raise KeyError(f"二级分类 '{l2_name}' 不存在")
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
@@ -165,6 +186,7 @@ def delete_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconD
 def replace_all(categories: list[LexiconLevel1]) -> LexiconData:
     with _store_lock:
         _store.categories = categories
+        _persist_to_local()
         return _store
 
 

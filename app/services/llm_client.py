@@ -81,6 +81,10 @@ async def call_llm(
         "enable_reasoning": False,
     }
 
+    # 豆包 prompt caching 支持
+    if "doubao" in settings.llm_model.lower():
+        payload["enable_prompt_caching"] = True
+
     headers = {
         "Authorization": f"Bearer {settings.llm_api_key}",
         "Content-Type": "application/json",

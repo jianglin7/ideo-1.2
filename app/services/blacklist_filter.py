@@ -117,13 +117,28 @@ def reload_from_source() -> BlacklistData:
             return _store
 
 
-# ── CRUD 管理接口 ──────────────────────────────────────────────────────────
+# ── CRUD 管理接口（自动持久化到本地文件）──────────────────────────────────────────────────────────
+
+def _persist_to_local():
+    """持久化当前黑名单到本地文件"""
+    try:
+        local_path = Path(__file__).parent.parent / "data" / "blacklist.json"
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_text(
+            json.dumps(_store.model_dump(), ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        logger.info(f"黑名单已持久化到本地: {local_path}")
+    except Exception as e:
+        logger.error(f"黑名单持久化失败: {e}")
+
 
 def add_category(name: str) -> BlacklistData:
     """添加分类"""
     with _store_lock:
         if not any(cat.name == name for cat in _store.categories):
             _store.categories.append(BlacklistCategory(name=name, keywords=[]))
+        _persist_to_local()
         return _store
 
 
@@ -131,6 +146,7 @@ def delete_category(name: str) -> BlacklistData:
     """删除分类"""
     with _store_lock:
         _store.categories = [cat for cat in _store.categories if cat.name != name]
+        _persist_to_local()
         return _store
 
 
@@ -140,6 +156,7 @@ def add_keywords(category_name: str, keywords: list[str]) -> BlacklistData:
         for cat in _store.categories:
             if cat.name == category_name:
                 cat.keywords = list(dict.fromkeys(cat.keywords + keywords))
+                _persist_to_local()
                 return _store
         raise KeyError(f"分类 '{category_name}' 不存在")
 
@@ -150,5 +167,6 @@ def delete_keywords(category_name: str, keywords: list[str]) -> BlacklistData:
         for cat in _store.categories:
             if cat.name == category_name:
                 cat.keywords = [kw for kw in cat.keywords if kw not in keywords]
+                _persist_to_local()
                 return _store
         raise KeyError(f"分类 '{category_name}' 不存在")

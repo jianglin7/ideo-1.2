@@ -1,5 +1,6 @@
 from app.models.schemas import ASRSegment, Slice
 from app.core.config import settings
+from app.core.exceptions import BadRequestException
 
 
 def _make_slice(bucket: list[ASRSegment]) -> Slice:
@@ -23,9 +24,13 @@ def slice_segments(segments: list[ASRSegment], window_seconds: int = 120) -> lis
     bucket: list[ASRSegment] = []
     bucket_duration = 0.0
 
-    for seg in segments:
-        start_time = float(seg.start_time)
-        end_time = float(seg.end_time)
+    for i, seg in enumerate(segments):
+        try:
+            start_time = float(seg.start_time)
+            end_time = float(seg.end_time)
+        except (ValueError, TypeError) as e:
+            raise BadRequestException(f"segment[{i}] 时间格式错误: {e}")
+
         seg_duration = end_time - start_time
 
         if seg_duration >= window_seconds:

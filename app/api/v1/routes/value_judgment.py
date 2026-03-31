@@ -1,8 +1,8 @@
 import logging
 from fastapi import APIRouter
-from app.models.schemas import ValueJudgmentRequest, ValueJudgmentResponse
-from app.models.entities import ValueJudgmentRequestObject, TextSegment
+from app.models.schemas import ValueJudgmentRequest, ValueJudgmentResponse, ValueJudgmentRequestObject, TextSegment
 from app.services.value_judgment import run_value_judgment_pipeline
+from app.services.metrics import track_service_call
 from app.core.exceptions import BadRequestException
 from app.core.config import settings
 
@@ -13,9 +13,11 @@ logger = logging.getLogger(__name__)
 # 输入限制
 MAX_SEGMENTS = 10000
 MAX_TEXT_LENGTH = 10000
+MAX_WINDOW_SECONDS = 600
 
 
 @router.post("/check", response_model=ValueJudgmentResponse)
+@track_service_call("value_judgment")
 async def check_value_judgment(body: ValueJudgmentRequest) -> ValueJudgmentResponse:
     """价值观判断接口"""
 
@@ -24,13 +26,26 @@ async def check_value_judgment(body: ValueJudgmentRequest) -> ValueJudgmentRespo
         raise BadRequestException("segments 不能为空")
     if len(body.segments) > MAX_SEGMENTS:
         raise BadRequestException(f"segments 数量不能超过 {MAX_SEGMENTS}")
+    if body.window_seconds > MAX_WINDOW_SECONDS:
+        raise BadRequestException(f"window_seconds 不能超过 {MAX_WINDOW_SECONDS}")
 
-    # 验证文本长度
+    # 验证每个 segment
     for i, seg in enumerate(body.segments):
+        if not seg.text.strip():
+            raise BadRequestException(f"segment[{i}] 文本不能为空")
         if len(seg.text) > MAX_TEXT_LENGTH:
             raise BadRequestException(
                 f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {MAX_TEXT_LENGTH}"
             )
+        try:
+            start = float(seg.start_time)
+            end = float(seg.end_time)
+            if start < 0 or end < 0:
+                raise BadRequestException(f"segment[{i}] 时间不能为负数")
+            if start >= end:
+                raise BadRequestException(f"segment[{i}] start_time 必须小于 end_time")
+        except (ValueError, TypeError):
+            raise BadRequestException(f"segment[{i}] 时间格式错误")
 
     # 转换为内部格式
     text_segments = [

@@ -64,6 +64,32 @@ async def check_stance(text: str, rule: StanceRule, sensitivity: str) -> StanceC
                 system_prompt=system_prompt
             )
 
+        # 记录 LLM 原始返回
+        logger.info(f"[立场研判] 规则: {rule.name}, LLM 原始返回: {result}")
+
+        # 检查是否是 LLM 拒绝响应（返回了 content 字段而不是预期的结构）
+        if "content" in result and "is_violation" not in result:
+            content_text = str(result.get("content", ""))
+            logger.warning(f"[立场研判] LLM 返回 content 字段: {content_text}")
+            if any(keyword in content_text for keyword in ["无法", "不能", "拒绝", "无法为你提供", "抱歉"]):
+                logger.warning(f"LLM 拒绝分析立场研判内容（规则：{rule.name}）")
+                return StanceCheckResult(
+                    rule_name=rule.name,
+                    is_violation=True,
+                    confidence="高",
+                    evidence="LLM 拒绝分析该内容，可能触发安全策略"
+                )
+
+        # 检查返回格式是否正常
+        if not isinstance(result, dict) or "is_violation" not in result:
+            logger.warning(f"立场研判返回格式异常（规则：{rule.name}）")
+            return StanceCheckResult(
+                rule_name=rule.name,
+                is_violation=False,
+                confidence="低",
+                evidence="LLM 返回格式异常"
+            )
+
         return StanceCheckResult(
             rule_name=rule.name,
             is_violation=result.get("is_violation", False),
@@ -72,7 +98,7 @@ async def check_stance(text: str, rule: StanceRule, sensitivity: str) -> StanceC
         )
     except Exception as e:
         logger.error(f"立场研判失败（规则：{rule.name}）: {e}")
-        # 降级策略：高灵敏度时标记为可疑，其他模式返回未违规
+        # 技术异常：根据敏感度降级
         is_violation_on_error = (sensitivity == "高灵敏度")
         return StanceCheckResult(
             rule_name=rule.name,

@@ -153,9 +153,16 @@ class TextSegment(BaseModel):
     text: str
 
 
+class ValueJudgmentRequestObject(BaseModel):
+    """价值观判断请求对象(内部使用)"""
+    course_name: str | None = Field(default=None, description="课程名称")
+    textSegments: list[TextSegment] = Field(description="文本分段列表")
+    window_seconds: float = Field(default=60.0, gt=0, description="短句合并时间窗口（秒）")
+
+
 class ValueJudgmentRequest(BaseModel):
     """价值观判断请求"""
-    course_name: str = Field(description="课程名称")
+    course_name: str = Field(default="", description="课程名称(可选)")
     segments: list[TextSegment] = Field(description="文本片段列表")
     window_seconds: float = Field(default=60.0, gt=0, description="短句合并时间窗口（秒）")
 

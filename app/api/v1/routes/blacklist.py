@@ -6,9 +6,15 @@ from app.models.schemas import (
     KeywordsModifyRequest
 )
 from app.services import blacklist_filter, slicer
+from app.services.metrics import track_service_call
 from app.core.exceptions import BadRequestException, NotFoundException
 
 router = APIRouter(prefix="/v1/blacklist", tags=["blacklist"])
+
+# 输入限制
+MAX_SEGMENTS = 10000
+MAX_SEGMENT_TEXT_LENGTH = 5000
+MAX_WINDOW_SECONDS = 600
 
 
 @router.get("", response_model=BlacklistData)
@@ -24,10 +30,31 @@ def webhook_reload() -> BlacklistData:
 
 
 @router.post("/check", response_model=BlacklistCheckResponse)
+@track_service_call("blacklist_check")
 def check_blacklist(body: BlacklistCheckRequest) -> BlacklistCheckResponse:
     """黑名单检测接口：检测 ASR 片段是否命中黑名单关键词"""
     if not body.segments:
         raise BadRequestException("segments 不能为空")
+    if len(body.segments) > MAX_SEGMENTS:
+        raise BadRequestException(f"segments 数量不能超过 {MAX_SEGMENTS}")
+    if body.window_seconds > MAX_WINDOW_SECONDS:
+        raise BadRequestException(f"window_seconds 不能超过 {MAX_WINDOW_SECONDS}")
+
+    # 验证单个 segment
+    for i, seg in enumerate(body.segments):
+        if not seg.text.strip():
+            raise BadRequestException(f"segment[{i}] 文本不能为空")
+        if len(seg.text) > MAX_SEGMENT_TEXT_LENGTH:
+            raise BadRequestException(f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {MAX_SEGMENT_TEXT_LENGTH}")
+        try:
+            start = float(seg.start_time)
+            end = float(seg.end_time)
+            if start < 0 or end < 0:
+                raise BadRequestException(f"segment[{i}] 时间不能为负数")
+            if start >= end:
+                raise BadRequestException(f"segment[{i}] start_time 必须小于 end_time")
+        except (ValueError, TypeError):
+            raise BadRequestException(f"segment[{i}] 时间格式错误")
 
     # 合并短片段
     slices = slicer.slice_segments(body.segments, body.window_seconds)
