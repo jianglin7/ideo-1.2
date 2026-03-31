@@ -4,6 +4,7 @@ from app.models.schemas import ValueJudgmentRequest, ValueJudgmentResponse
 from app.models.entities import ValueJudgmentRequestObject, TextSegment
 from app.services.value_judgment import run_value_judgment_pipeline
 from app.core.exceptions import BadRequestException
+from app.core.config import settings
 
 router = APIRouter(prefix="/v1/value-judgment", tags=["value-judgment"])
 
@@ -46,7 +47,7 @@ async def check_value_judgment(body: ValueJudgmentRequest) -> ValueJudgmentRespo
     result, usage = await run_value_judgment_pipeline(req_obj)
 
     return ValueJudgmentResponse(
-        model="default",
+        model=settings.llm_model,
         result=result,
         usage=usage
     )

@@ -35,7 +35,7 @@ except Exception:
 # 文件名配置
 VALUE_JUDGMENT_PROMPT_FILE = "value_judgment.md"
 NORMAL_SUMMARY_TPL = "检测内容未出现思政异常、拜金主义、道德伦理异常、批判性思维异常及学术规范异常等价值观问题，整体价值导向正常。"
-_TIME_RE = re.compile(r"^\d+-\d+$")
+_TIME_RE = re.compile(r"^\d+(\.\d+)?-\d+(\.\d+)?$")
 
 # 批量复检 Prompt
 REVIEW_SYS = """
@@ -107,8 +107,8 @@ def build_reference_sentences(all_segments: List[Any]) -> List[Dict[str, Any]]:
 
         if seg_text.strip().endswith(("。", "？", ".", "?")):
             references.append({
-                "start_time": int(current_start),
-                "end_time": int(current_end),
+                "start_time": current_start,
+                "end_time": current_end,
                 "text": current_text,
                 "clean_text": _normalize_text(current_text)
             })
@@ -117,8 +117,8 @@ def build_reference_sentences(all_segments: List[Any]) -> List[Dict[str, Any]]:
 
     if current_text and current_start is not None:
         references.append({
-            "start_time": int(current_start),
-            "end_time": int(current_end),
+            "start_time": current_start,
+            "end_time": current_end,
             "text": current_text,
             "clean_text": _normalize_text(current_text)
         })
@@ -145,8 +145,8 @@ def fix_result_time_and_content(verified_items: List[Dict[str, Any]], all_segmen
         for seg in all_segments:
             seg_text = getattr(seg, 'text', '') if hasattr(seg, 'text') else seg.get('text', '')
             try:
-                start_time = int(float(getattr(seg, 'start_time', 0))) if hasattr(seg, 'start_time') else int(float(seg.get('start_time', 0)))
-                end_time = int(float(getattr(seg, 'end_time', 0))) if hasattr(seg, 'end_time') else int(float(seg.get('end_time', 0)))
+                start_time = float(getattr(seg, 'start_time', 0)) if hasattr(seg, 'start_time') else float(seg.get('start_time', 0))
+                end_time = float(getattr(seg, 'end_time', 0)) if hasattr(seg, 'end_time') else float(seg.get('end_time', 0))
             except:
                 continue
 
@@ -191,13 +191,32 @@ def split_into_6_parts(lst):
     return result
 
 
-async def _initial_check_part(*, system_prompt: str, part_lines: List[str], course_name: str) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """初检单个分片"""
+async def _initial_check_part(*, system_prompt: str, part_lines: List[str], course_name: str) -> Tuple[List[Dict[str, Any]], Dict[str, int], bool]:
+    """初检单个分片
+    返回: (candidates, usage, has_abnormal_field)
+    has_abnormal_field: 是否包含abnormal字段（False表示缺少abnormal字段）
+    """
     system_prompt = system_prompt.replace("{{course_name}}", course_name)
-    user_prompt = "\n".join(part_lines) if part_lines else "空内容"
+
+    # 从 part_lines 中提取时间和文本
+    input_time = "0-0"
+    input_text = ""
+    texts_only = []
+    for line in part_lines:
+        match = re.match(r"^([\d.]+)-([\d.]+):\s*(.+)$", line)
+        if match:
+            input_time = f"{match.group(1)}-{match.group(2)}"
+            input_text = match.group(3)
+            texts_only.append(input_text)
+        else:
+            texts_only.append(line)
+
+    # 在用户提示词前添加上下文说明（不包含时间）
+    context_header = "以下是课堂教学内容片段，请按照规则进行价值观异常分析：\n\n"
+    user_prompt = context_header + "\n".join(texts_only) if texts_only else "空内容"
 
     log.debug(f"[初检请求] 课程: {course_name}, 行数: {len(part_lines)}")
-    log.debug(f"[初检内容]\n{user_prompt[:200]}...")
+    # log.info(f"[初检输入文本]\n{user_prompt}")
 
     content, usage = await chat_raw(
         system_prompt=system_prompt,
@@ -207,64 +226,81 @@ async def _initial_check_part(*, system_prompt: str, part_lines: List[str], cour
     )
 
     log.debug(f"[初检响应] tokens: {usage}")
-    log.info(f"[初检原始结果] 类型: {type(content)}, 长度: {len(str(content)) if content else 0}")
     log.info(f"[初检原始内容]\n{content}")
+    log.info(f"[初检原始内容长度] {len(content)} 字符")
 
     try:
         data = parse_json_relaxed(content)
     except Exception as e:
         log.error(f"[初检解析失败] {e}, 原始内容: {content}")
-        return [], usage
+        # 如果LLM返回拒绝响应，返回无异常结果
+        if "无法" in content or "不能" in content or "无法为你提供" in content:
+            log.warning(f"[初检] LLM拒绝分析，返回无异常结果")
+            return [], usage, True
+        return [], usage, True
 
     candidates = []
-    if isinstance(data, list):
-        # LLM returned array directly - convert to candidates
-        for item in data:
-            if isinstance(item, dict):
-                text = item.get("text", "").strip()
-                tm = item.get("time", "").strip()
-                reason = item.get("reason", "").strip()
-                if text and _TIME_RE.match(tm):
-                    candidates.append({
-                        "text": text,
-                        "time": tm,
-                        "initial_type": item.get("abnormal_type", 1),
-                        "initial_reason": reason
-                    })
-    elif isinstance(data, dict):
-        # 处理直接的 abnormal_type 格式
-        if "abnormal_type" in data and "content" in data:
+    has_abnormal_field = False
+
+    # 从输入短句提取时间和文本
+    input_time = "0-0"
+    input_text = ""
+    if part_lines and len(part_lines) > 0:
+        match = re.match(r"^([\d.]+)-([\d.]+):\s*(.+)$", part_lines[0])
+        if match:
+            input_time = f"{match.group(1)}-{match.group(2)}"
+            input_text = match.group(3)
+
+    # 输出初检结果对应关系
+    print(f"\n[初检结果对应]")
+    print(f"  输入时间: {input_time}")
+    print(f"  输入文本: {input_text[:100]}...")
+    print(f"  LLM输出: {str(data)[:200]}...")
+    print()
+
+    if isinstance(data, dict):
+        result_data = data.get("result")
+        if isinstance(result_data, dict) and "abnormal" in result_data:
+            has_abnormal_field = True
+            if result_data.get("abnormal"):
+                for item in result_data.get("info", []):
+                    t_id = int(item.get("abnormal_type", 0))
+                    for c in item.get("content", []):
+                        reason = c.get("reason", "").strip()
+                        if reason:
+                            candidates.append({
+                                "text": input_text,
+                                "time": input_time,
+                                "initial_type": t_id,
+                                "initial_reason": reason
+                            })
+        elif "abnormal_type" in data and "content" in data:
+            has_abnormal_field = True
             t_id = int(data.get("abnormal_type", 0))
             for c in data.get("content", []):
-                text = c.get("text", "").strip()
-                tm = c.get("time", "").strip()
                 reason = c.get("reason", "").strip()
-                if text and _TIME_RE.match(tm):
+                if reason:
                     candidates.append({
-                        "text": text,
-                        "time": tm,
+                        "text": input_text,
+                        "time": input_time,
                         "initial_type": t_id,
                         "initial_reason": reason
                     })
-        # 处理嵌套的 result 格式
-        result_data = data.get("result", data)
-        if isinstance(result_data, dict) and result_data.get("abnormal"):
-            for item in result_data.get("info", []):
-                t_id = int(item.get("abnormal_type", 0))
-                for c in item.get("content", []):
-                    text = c.get("text", "").strip()
-                    tm = c.get("time", "").strip()
-                    reason = c.get("reason", "").strip()
-                    if text and _TIME_RE.match(tm):
-                        candidates.append({
-                            "text": text,
-                            "time": tm,
-                            "initial_type": t_id,
-                            "initial_reason": reason
-                        })
+        else:
+            # 检查是否是 LLM 拒绝响应（只有 content 字段，没有 result 或 abnormal_type）
+            if "content" in data and "result" not in data and "abnormal_type" not in data:
+                candidates.append({
+                    "text": input_text,
+                    "time": input_time,
+                    "initial_type": 0,
+                    "initial_reason": "LLM拒绝分析"
+                })
+                has_abnormal_field = False
+            else:
+                has_abnormal_field = False
 
-    log.info(f"[初检完成] 发现 {len(candidates)} 条疑似异常")
-    return candidates, usage
+    log.info(f"[初检完成] 发现 {len(candidates)} 条疑似异常, has_abnormal_field={has_abnormal_field}")
+    return candidates, usage, has_abnormal_field
 
 
 async def _batch_review_all(candidates: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
@@ -351,7 +387,7 @@ async def _generate_final_summary(verified_items: List[Dict[str, Any]]) -> Tuple
             system_prompt=SUMMARY_SYS,
             user_prompt=user_prompt,
             max_tokens=1024,
-            temperature=0.1
+            temperature=0.0
         )
         return content.strip() if content else NORMAL_SUMMARY_TPL, usage
     except Exception as e:
@@ -374,23 +410,36 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
             log.error(f"❌ 提示词加载失败: {VALUE_JUDGMENT_PROMPT_FILE}")
         else:
             log.info(f"✓ 提示词已加载: {VALUE_JUDGMENT_PROMPT_FILE}")
-        new_textSegments = sanitize_text_segments_simple(req.textSegments)
-        parts = split_into_6_parts(new_textSegments)
 
-        initial_tasks = []
+        new_textSegments = sanitize_text_segments_simple(req.textSegments)
+
+        # 获取时间窗口参数，默认240秒
+        window_seconds = getattr(req, 'window_seconds', 60.0)
+
+        # 合并短句
+        all_lines = build_part_lines(new_textSegments, window_seconds=window_seconds)
+        log.info(f"[VJ] 合并后短句数: {len(all_lines)}")
+
+        # 输出所有合并后的短句
+        # print(f"\n========== 合并后的短句 ({len(all_lines)}条) ==========")
+        # for idx, line in enumerate(all_lines):
+        #     print(f"短句{idx}: {line}")
+        # print("=" * 50 + "\n")
+
         course_name_str = req.course_name if (req.course_name and req.course_name.strip()) else "未知课程"
 
-        for part in parts:
-            lines = build_part_lines(part)
+        # 创建初检任务，最多10条并发
+        initial_tasks = []
+        for line in all_lines:
             initial_tasks.append(
-                asyncio.create_task(_initial_check_part(system_prompt=system_prompt, part_lines=lines, course_name=course_name_str))
+                asyncio.create_task(_initial_check_part(system_prompt=system_prompt, part_lines=[line], course_name=course_name_str))
             )
 
     # Stage 1: 并发初检
     with StageTimer("Stage 1: 并发初检 (LLM)"):
         initial_results = await asyncio.gather(*initial_tasks)
         total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-        for _, u in initial_results:
+        for _, u, _ in initial_results:
             total_usage = sum_two_usage(total_usage, u)
 
     
@@ -398,42 +447,60 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
     with StageTimer("Stage 2: 聚合去重"):
         all_candidates = []
         seen_fingerprints = set()
-        
-        for candidates, _ in initial_results:
-            for c in candidates:
-                fp = (c["time"], c["text"])
-                if fp not in seen_fingerprints:
-                    seen_fingerprints.add(fp)
-                    all_candidates.append(c)
 
-        log.info(f"[VJ] 初检发现疑似异常: {len(all_candidates)} 条")
+        for candidates, _, has_abnormal_field in initial_results:
+            # 如果缺少abnormal字段，将候选项作为异常0
+            if not has_abnormal_field and candidates:
+                for c in candidates:
+                    all_candidates.append({
+                        "text": c["text"],
+                        "time": c["time"],
+                        "initial_type": 0,
+                        "initial_reason": "该内容涉嫌违反大模型使用规范，请核查是否存在敏感话题"
+                    })
+            else:
+                # 包含abnormal字段的候选项进入复检
+                for c in candidates:
+                    fp = (c["time"], c["text"])
+                    if fp not in seen_fingerprints:
+                        seen_fingerprints.add(fp)
+                        all_candidates.append(c)
 
-    # Stage 3: 全局复检
-    with StageTimer(f"Stage 3: 全局复检 (LLM, {len(all_candidates)}条)"):
-        verified_items, review_usage = await _batch_review_all(all_candidates)
-        total_usage = sum_two_usage(total_usage, review_usage)
-        log.info(f"[VJ] 复检后确认异常: {len(verified_items)} 条")
+        log.info(f"[VJ] 初检发现异常: {len(all_candidates)} 条")
 
-        if not verified_items:
+    # Stage 3: 结果处理（移除复检）
+    with StageTimer("Stage 3: 结果处理"):
+        # 构建时间范围到合并文本的映射
+        time_to_merged_text = {}
+        for line in all_lines:
+            match = re.match(r"^([\d.]+)-([\d.]+):\s*(.+)$", line)
+            if match:
+                start_str, end_str, text = match.groups()
+                time_to_merged_text[f"{start_str}-{end_str}"] = text
+
+        final_items = []
+        for c in all_candidates:
+            merged_text = time_to_merged_text.get(c["time"], c["text"])
+            final_items.append({
+                "text": merged_text,
+                "time": c["time"],
+                "abnormal_type": c["initial_type"],
+                "reason": c["initial_reason"]
+            })
+
+        log.info(f"[VJ] 初检确认异常: {len(final_items)} 条")
+
+        if not final_items:
             return {
                 "abnormal": False,
-                "summary": NORMAL_SUMMARY_TPL,
                 "info": []
             }, total_usage
-
-    # Stage 4: 最终回源修复
-    with StageTimer("Stage 4: 最终回源修复 (Difflib)"):
-        final_items = fix_result_time_and_content(verified_items, req.textSegments)
-
-    # Stage 5: 生成总结
-    with StageTimer("Stage 5: 生成总结 (LLM)"):
-        final_summary, summary_usage = await _generate_final_summary(final_items)
-        total_usage = sum_two_usage(total_usage, summary_usage)
 
 
     # Stage 6: 结果格式化
     with StageTimer("Stage 6: 结果格式化"):
         TYPE_NAME_MAP = {
+            0: "LLM拒绝分析",
             1: "思政异常",
             2: "拜金主义/物质至上类异常",
             3: "道德伦理异常",
@@ -446,26 +513,35 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
             t_id = item["abnormal_type"]
             if t_id not in type_buckets:
                 type_buckets[t_id] = []
-            
+
+            # Parse time from "start-end" format to separate fields
+            time_str = item["time"]
+            start_time, end_time = 0.0, 0.0
+            if "-" in time_str:
+                parts = time_str.split("-")
+                start_time = float(parts[0])
+                end_time = float(parts[1])
+
             type_buckets[t_id].append({
                 "text": item["text"],
-                "time": item["time"],
+                "start_time": start_time,
+                "end_time": end_time,
                 "reason": item["reason"]
             })
 
         final_info = []
         for t_id in sorted(type_buckets.keys()):
-            sorted_content = sorted(type_buckets[t_id], key=lambda x: int(x["time"].split("-")[0]) if "-" in x["time"] else 0)
+            sorted_content = sorted(type_buckets[t_id], key=lambda x: x["start_time"])
             type_name = TYPE_NAME_MAP.get(t_id, "未知类型异常")
 
             final_info.append({
                 "abnormal_type": t_id,
-                "description": f"检测到{type_name}，共{len(sorted_content)}处。", 
+                "abnormal_type_name": type_name,
+                "description": f"检测到{type_name}，共{len(sorted_content)}处。",
                 "content": sorted_content
             })
 
         return {
             "abnormal": True,
-            "summary": final_summary,
             "info": final_info
         }, total_usage

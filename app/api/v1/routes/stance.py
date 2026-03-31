@@ -31,8 +31,8 @@ async def check_stance(body: StanceCheckRequest) -> StanceCheckResponse:
     # 构建响应
     segment_results = [
         StanceSegmentResult(
-            start_time=seg.start_time,
-            end_time=seg.end_time,
+            start_time=str(seg.start_time),
+            end_time=str(seg.end_time),
             text=seg.text,
             rule_name=result.rule_name,
             is_violation=result.is_violation,

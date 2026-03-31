@@ -69,8 +69,8 @@ def filter_slices(slices: list) -> list[BlacklistHit]:
             # 只有命中关键词的切片才记录
             if matched_keywords:
                 hits.append(BlacklistHit(
-                    start_time=sl.start_time,
-                    end_time=sl.end_time,
+                    start_time=str(sl.start_time),
+                    end_time=str(sl.end_time),
                     text=sl.text,
                     keywords=matched_keywords
                 ))

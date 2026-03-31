@@ -42,6 +42,13 @@ This repository is a small FastAPI service that analyzes ASR transcript segments
   - `POST /v1/blacklist/webhook/reload` - 重新加载黑名单
   - 以及完整的黑名单 CRUD 管理接口（分类、关键词增删）
 - `app/api/v1/routes/stance.py` provides `POST /v1/ideology-stance/check` for stance checking based on LLM semantic analysis. Uses 1:1 mapping - each segment has its own rule (name + definition). Takes sensitivity level (high/balanced/low) as input, returns violation detection results with confidence levels and evidence.
+- `app/api/v1/routes/value_judgment.py` provides `POST /v1/value-judgment/check` for value judgment analysis:
+  - Accepts `course_name`, `segments` (list of TextSegment with start_time, end_time, text), and optional `window_seconds` (default 60s)
+  - Merges short segments into longer chunks based on time window using `build_part_lines()`
+  - Sends merged text (without time info) to LLM for analysis
+  - LLM returns abnormal_type (1-5) and reason; type 0 indicates LLM refusal
+  - Returns merged text with start_time, end_time, abnormal_type, and reason
+  - Loads prompt from `prompts/value_judgment.md` on every call for hot updates
 - `app/services/stance_checker.py` performs LLM-based stance checking against custom rules with configurable sensitivity levels. Loads prompt from `prompts/stance_check.md` on every call for hot updates. Uses the generic `llm_client.call_llm()` interface.
 - `app/services/metrics.py` collects LLM call metrics (success rate, latency percentiles, error counts). Metrics are exposed via `GET /v1/ideology-analysis/metrics`.
 - `app/services/circuit_breaker.py` implements circuit breaker pattern to prevent cascading failures with thread-safe state management using `threading.Lock`. Status is exposed via `GET /v1/ideology-analysis/circuit-breaker`.

@@ -7,8 +7,8 @@ from typing import List, Optional, Literal, TypeVar
 # ── ASR 输入 ──────────────────────────────────────────────────────────────────
 
 class ASRSegment(BaseModel):
-    start_time: float
-    end_time: float
+    start_time: float | str
+    end_time: float | str
     text: str
 
 
@@ -29,8 +29,8 @@ class Slice(BaseModel):
 # ── LLM 分析结果 ──────────────────────────────────────────────────────────────
 
 class SliceAnalysis(BaseModel):
-    start_time: float
-    end_time: float
+    start_time: str
+    end_time: str
     text: str = ""
     has_ideology: bool
     dimensions: list[str] = Field(default_factory=list)
@@ -50,8 +50,8 @@ class ScoreDetail(BaseModel):
 
 
 class AnalysisReport(BaseModel):
-    total_seconds: float
-    ideology_seconds: float
+    total_seconds: str
+    ideology_seconds: str
     ideology_slices: list[SliceAnalysis]
     score: ScoreDetail
 
@@ -105,8 +105,8 @@ class StanceRule(BaseModel):
 
 class StanceSegment(BaseModel):
     """立场研判片段"""
-    start_time: float = Field(description="开始时间")
-    end_time: float = Field(description="结束时间")
+    start_time: float | str = Field(description="开始时间")
+    end_time: float | str = Field(description="结束时间")
     text: str = Field(description="待检测文本")
     rule: StanceRule = Field(description="检测规则")
 
@@ -130,8 +130,8 @@ class StanceCheckResult(BaseModel):
 
 class StanceSegmentResult(BaseModel):
     """单个片段的立场研判结果"""
-    start_time: float = Field(description="开始时间")
-    end_time: float = Field(description="结束时间")
+    start_time: str
+    end_time: str
     text: str = Field(description="原始文本")
     rule_name: str = Field(description="检测规则名称")
     is_violation: bool = Field(description="是否违规")
@@ -148,8 +148,8 @@ class StanceCheckResponse(BaseModel):
 
 class TextSegment(BaseModel):
     """文本片段"""
-    start_time: float
-    end_time: float
+    start_time: float | str
+    end_time: float | str
     text: str
 
 
@@ -157,25 +157,27 @@ class ValueJudgmentRequest(BaseModel):
     """价值观判断请求"""
     course_name: str = Field(description="课程名称")
     segments: list[TextSegment] = Field(description="文本片段列表")
+    window_seconds: float = Field(default=60.0, gt=0, description="短句合并时间窗口（秒）")
 
 
 class AbnormalContent(BaseModel):
     """异常内容"""
     text: str
-    time: str
+    start_time: str
+    end_time: str
     reason: str
 
 
 class AbnormalInfo(BaseModel):
     """异常信息"""
-    abnormal_type: int = Field(ge=1, le=5, description="异常类型 1-5")
+    abnormal_type: int = Field(ge=0, le=5, description="异常类型 0-5，0表示大模型使用规范问题")
+    abnormal_type_name: str = Field(description="异常类型名称")
     content: list[AbnormalContent]
 
 
 class ValueJudgmentResult(BaseModel):
     """价值观判断结果"""
     abnormal: bool
-    summary: str
     info: list[AbnormalInfo] = Field(default_factory=list)
 
 
@@ -190,7 +192,6 @@ class ValueJudgmentResponse(BaseModel):
     """价值观判断响应"""
     model: str
     result: ValueJudgmentResult
-    usage: UsageInfo
 
 
 # ── 黑名单 ──────────────────────────────────────────────────────────────────
@@ -214,8 +215,8 @@ class BlacklistKeyword(BaseModel):
 
 class BlacklistHit(BaseModel):
     """黑名单命中记录（按切片聚合）"""
-    start_time: float = Field(description="开始时间")
-    end_time: float = Field(description="结束时间")
+    start_time: str = Field(description="开始时间")
+    end_time: str = Field(description="结束时间")
     text: str = Field(description="原始文本内容")
     keywords: list[BlacklistKeyword] = Field(description="命中的关键词列表")
 

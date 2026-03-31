@@ -68,7 +68,7 @@ async def check_stance(text: str, rule: StanceRule, sensitivity: str) -> StanceC
             rule_name=rule.name,
             is_violation=result.get("is_violation", False),
             confidence=result.get("confidence", "低"),
-            evidence=result.get("evidence", "")
+            evidence=result.get("evidence", "无判定依据")
         )
     except Exception as e:
         logger.error(f"立场研判失败（规则：{rule.name}）: {e}")

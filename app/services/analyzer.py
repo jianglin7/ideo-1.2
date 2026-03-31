@@ -36,8 +36,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
     matched = lexicon_filter.filter_slice(sl.text)
     if not matched:
         return SliceAnalysis(
-            start_time=sl.start_time,
-            end_time=sl.end_time,
+            start_time=str(sl.start_time),
+            end_time=str(sl.end_time),
             text=sl.text,
             has_ideology=False,
             dimensions=[],
@@ -61,8 +61,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
     except Exception as e:
         logger.error(f"LLM 调用失败，切片降级处理: {e}")
         return SliceAnalysis(
-            start_time=sl.start_time,
-            end_time=sl.end_time,
+            start_time=str(sl.start_time),
+            end_time=str(sl.end_time),
             text=sl.text,
             has_ideology=False,
             dimensions=[],
@@ -86,8 +86,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
         highlights = []
 
     return SliceAnalysis(
-        start_time=sl.start_time,
-        end_time=sl.end_time,
+        start_time=str(sl.start_time),
+        end_time=str(sl.end_time),
         text=sl.text,
         has_ideology=has_ideology,
         dimensions=dimensions,

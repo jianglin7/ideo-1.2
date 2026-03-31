@@ -19,7 +19,7 @@ MAX_SEGMENT_TEXT_LENGTH = 5000  # 单个 segment 最大字符数
 def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
     """合并重叠的思政时间窗口，返回实际覆盖的不重叠时长。"""
     intervals = sorted(
-        [(s.start_time, s.end_time) for s in results if s.has_ideology]
+        [(float(s.start_time), float(s.end_time)) for s in results if s.has_ideology]
     )
     if not intervals:
         return 0.0
@@ -62,15 +62,15 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
 
     # 计算总时长：使用所有 segment 的实际时间范围
     if body.segments:
-        total_seconds = max(seg.end_time for seg in body.segments) - min(seg.start_time for seg in body.segments)
+        total_seconds = max(float(seg.end_time) for seg in body.segments) - min(float(seg.start_time) for seg in body.segments)
     else:
         total_seconds = 0.0
 
     ideology_seconds = _merge_ideology_seconds(results)
     score = scorer.compute_score(results, total_seconds, cfg)
     return AnalysisReport(
-        total_seconds=total_seconds,
-        ideology_seconds=ideology_seconds,
+        total_seconds=str(total_seconds),
+        ideology_seconds=str(ideology_seconds),
         ideology_slices=[s for s in results if s.has_ideology],
         score=score,
     )

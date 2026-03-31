@@ -24,7 +24,9 @@ def slice_segments(segments: list[ASRSegment], window_seconds: int = 120) -> lis
     bucket_duration = 0.0
 
     for seg in segments:
-        seg_duration = seg.end_time - seg.start_time
+        start_time = float(seg.start_time)
+        end_time = float(seg.end_time)
+        seg_duration = end_time - start_time
 
         if seg_duration >= window_seconds:
             # 长 segment：先刷出已积累的短 segment，再单独输出
