@@ -90,11 +90,24 @@ async def check_stance(text: str, rule: StanceRule, sensitivity: str) -> StanceC
                 evidence="LLM 返回格式异常"
             )
 
+        # 验证字段类型
+        is_violation = result.get("is_violation", False)
+        if not isinstance(is_violation, bool):
+            is_violation = False
+
+        confidence = result.get("confidence", "低")
+        if not isinstance(confidence, str) or confidence not in ("高", "中", "低"):
+            confidence = "低"
+
+        evidence = result.get("evidence", "无判定依据")
+        if not isinstance(evidence, str):
+            evidence = "无判定依据"
+
         return StanceCheckResult(
             rule_name=rule.name,
-            is_violation=result.get("is_violation", False),
-            confidence=result.get("confidence", "低"),
-            evidence=result.get("evidence", "无判定依据")
+            is_violation=is_violation,
+            confidence=confidence,
+            evidence=evidence
         )
     except Exception as e:
         logger.error(f"立场研判失败（规则：{rule.name}）: {e}")

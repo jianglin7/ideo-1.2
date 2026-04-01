@@ -41,9 +41,19 @@ def _load_seed() -> BlacklistData:
     if not path.exists():
         logger.warning("本地黑名单文件不存在：%s，黑名单为空", path)
         return BlacklistData()
-    data = BlacklistData.model_validate(json.loads(path.read_text(encoding="utf-8")))
-    logger.info("黑名单从本地种子文件加载：%s，共 %d 个实体库", path, len(data.categories))
-    return data
+
+    try:
+        content = path.read_text(encoding="utf-8")
+        json_data = json.loads(content)
+        data = BlacklistData.model_validate(json_data)
+        logger.info("黑名单从本地种子文件加载：%s，共 %d 个实体库", path, len(data.categories))
+        return data
+    except json.JSONDecodeError as e:
+        logger.error("黑名单 JSON 格式错误：%s (行 %d, 列 %d)，黑名单为空", e.msg, e.lineno, e.colno)
+        return BlacklistData()
+    except Exception as e:
+        logger.error("黑名单加载失败：%s，黑名单为空", e)
+        return BlacklistData()
 
 
 _store: BlacklistData = _load_seed()

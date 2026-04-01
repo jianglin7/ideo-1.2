@@ -19,6 +19,7 @@ async def chat_raw(
         (content, usage)
     """
     try:
+        # 不要在这里重置,应该在路由层重置
         result = await llm_client.call_llm(
             user_message=user_prompt,
             system_prompt=system_prompt
@@ -28,20 +29,12 @@ async def chat_raw(
         # 需要转换回字符串
         if isinstance(result, dict):
             import json
-            # 提取 usage 字段（如果存在）
-            usage = result.pop("usage", {
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "total_tokens": 0
-            })
+            # 获取当前累计的 usage
+            usage = llm_client.get_usage()
             content = json.dumps(result, ensure_ascii=False)
         else:
             content = str(result)
-            usage = {
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "total_tokens": 0
-            }
+            usage = llm_client.get_usage()
 
         return content, usage
     except Exception as e:

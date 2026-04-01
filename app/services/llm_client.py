@@ -3,6 +3,7 @@ import logging
 import asyncio
 import time
 import httpx
+from contextvars import ContextVar
 from app.core.config import settings
 from app.services.metrics import metrics
 from app.services.circuit_breaker import circuit_breaker
@@ -12,6 +13,9 @@ logger = logging.getLogger(__name__)
 
 # 全局 HTTP 客户端，复用连接池
 _http_client: httpx.AsyncClient | None = None
+
+# 使用 ContextVar 实现请求级别的 usage 隔离
+_request_usage: ContextVar[dict] = ContextVar('request_usage', default=None)
 
 
 def _get_http_client() -> httpx.AsyncClient:
@@ -102,7 +106,13 @@ async def call_llm(
                 headers=headers,
             )
             resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"]
+            resp_json = resp.json()
+            content = resp_json["choices"][0]["message"]["content"]
+
+            # 提取并累加 usage
+            usage = resp_json.get("usage")
+            if usage and isinstance(usage, dict):
+                await _add_usage(usage)
 
             # 提取 JSON（支持多种格式）
             import re
@@ -158,18 +168,35 @@ async def call_llm(
             logger.error(f"LLM API 返回错误状态 {e.response.status_code}: {e.response.text}")
             circuit_breaker.record_failure()
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type=f"http_{e.response.status_code}")
+            # 5xx 错误重试，4xx 错误直接失败
             if e.response.status_code >= 500 and attempt < max_retries - 1:
                 await asyncio.sleep(2 ** attempt)
             else:
                 raise ServiceUnavailableException(f"LLM API 错误: {e.response.status_code}")
-        except (KeyError, json.JSONDecodeError, ValueError) as e:
-            logger.error(f"LLM 响应解析失败: {e}")
+        except json.JSONDecodeError as e:
+            logger.error(f"LLM 响应 JSON 解析失败: {e}, 原始内容: {content[:200]}")
+            circuit_breaker.record_failure()
+            metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="json_decode_error")
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2 ** attempt)
+            else:
+                raise ServiceUnavailableException(f"LLM 响应 JSON 格式错误")
+        except (KeyError, ValueError) as e:
+            logger.error(f"LLM 响应字段缺失或格式错误: {e}")
             circuit_breaker.record_failure()
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="parse_error")
             if attempt < max_retries - 1:
                 await asyncio.sleep(2 ** attempt)
             else:
                 raise ServiceUnavailableException(f"LLM 响应格式错误: {e}")
+        except httpx.RequestError as e:
+            logger.error(f"LLM 请求网络错误 (尝试 {attempt + 1}/{max_retries}): {e}")
+            circuit_breaker.record_failure()
+            metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="network_error")
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2 ** attempt)
+            else:
+                raise ServiceUnavailableException(f"LLM 网络错误: {e}")
         except Exception as e:
             logger.error(f"LLM 调用未知错误 (尝试 {attempt + 1}/{max_retries}): {e}")
             circuit_breaker.record_failure()
@@ -179,3 +206,29 @@ async def call_llm(
             else:
                 raise ServiceUnavailableException(f"LLM 服务异常: {e}")
 
+
+
+def reset_usage():
+    """重置当前请求的 usage 计数器"""
+    _request_usage.set({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
+
+
+def get_usage() -> dict:
+    """获取当前请求的累计 usage"""
+    usage = _request_usage.get()
+    if usage is None:
+        return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    return usage.copy()
+
+
+async def _add_usage(usage: dict):
+    """累加当前请求的 usage"""
+    current = _request_usage.get()
+    if current is None:
+        current = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+    current["prompt_tokens"] += usage.get("prompt_tokens", 0)
+    current["completion_tokens"] += usage.get("completion_tokens", 0)
+    current["total_tokens"] += usage.get("total_tokens", 0)
+
+    _request_usage.set(current)

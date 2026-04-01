@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.models.schemas import ValueJudgmentRequest, ValueJudgmentResponse, ValueJudgmentRequestObject, TextSegment
 from app.services.value_judgment import run_value_judgment_pipeline
 from app.services.metrics import track_service_call
+from app.services import llm_client
 from app.core.exceptions import BadRequestException
 from app.core.config import settings
 
@@ -20,6 +21,13 @@ MAX_WINDOW_SECONDS = 600
 @track_service_call("value_judgment")
 async def check_value_judgment(body: ValueJudgmentRequest) -> ValueJudgmentResponse:
     """价值观判断接口"""
+
+    # 重置 usage 计数器
+    llm_client.reset_usage()
+
+    # 获取 request_id
+    from app.middleware.request_id import get_request_id
+    request_id = get_request_id()
 
     # 参数验证
     if not body.segments:
@@ -64,5 +72,6 @@ async def check_value_judgment(body: ValueJudgmentRequest) -> ValueJudgmentRespo
     return ValueJudgmentResponse(
         model=settings.llm_model,
         result=result,
-        usage=usage
+        usage=usage,
+        request_id=request_id
     )

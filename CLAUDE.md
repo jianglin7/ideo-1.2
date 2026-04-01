@@ -16,13 +16,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This repository is a small FastAPI service that analyzes ASR transcript segments for课堂”思政融入度” and returns a scored JSON report.
 
-- `app/main.py` creates the FastAPI app, registers analysis, blacklist, and stance routers, exposes `GET /health`, and configures a daily scheduled task (02:00) to auto-reload lexicon from remote source. The lifespan context manager handles startup (scheduler initialization) and shutdown (scheduler cleanup, HTTP client cleanup).
+- `app/main.py` creates the FastAPI app with request ID middleware and API rate limiting (60/min per IP). Registers analysis, blacklist, stance, and value judgment routers. Exposes enhanced `GET /health` with detailed status. Configures daily scheduled task (02:00) to auto-reload lexicon. The lifespan context manager handles startup (scheduler initialization) and shutdown (scheduler cleanup, HTTP client cleanup).
+- `app/middleware/request_id.py` provides request tracking with unique UUID for each request. Logs request start/end with duration. Returns `X-Request-ID` in response headers.
 - `app/api/v1/routes/analysis.py` exposes思政分析和词库管理接口：
-  - `POST /v1/ideology-analysis/run` - 思政融入度分析（输入限制：segments ≤ 10000 条，单个 segment 文本 ≤ 5000 字符）
+  - `POST /v1/ideology-analysis/run` - 思政融入度分析（输入限制：segments ≤ 10000 条，单个 segment 文本 ≤ 5000 字符，window_seconds ≤ 600）。返回包含 usage (token 统计)。
+  - `GET /v1/ideology-analysis/metrics` - 获取服务调用统计（LLM 和各接口的成功率、延迟等）
+  - `GET /v1/ideology-analysis/circuit-breaker` - 获取熔断器状态
+  - `POST /v1/ideology-analysis/reload-config` - 热重载配置
   - `GET /v1/ideology-analysis/lexicon` - 获取词库
   - `PUT /v1/ideology-analysis/lexicon` - 替换整个词库
   - `POST /v1/ideology-analysis/lexicon/webhook/reload` - 重新加载词库
-  - 以及完整的词库 CRUD 管理接口（一级分类、二级分类、关键词增删改）
+  - 以及完整的词库 CRUD 管理接口（一级分类、二级分类、关键词增删改）。CRUD 操作自动持久化到本地文件。
   The analysis request flow is:
   1. `app/services/slicer.py` converts ordered ASR segments into non-overlapping slices using greedy accumulation. Single segments >= `window_seconds` become their own slice; short segments are merged until accumulated duration >= `window_seconds`. The `window_seconds` parameter (default 60) is specified per request in `ASRInput`.
   2. `app/services/analyzer.py` performs two-stage analysis: (a) keyword pre-filtering via `lexicon_filter.filter_slice()` - slices with no keyword matches skip LLM and are marked `has_ideology=false`; (b) for slices with keyword matches, matched keywords with 3-level structure are passed to LLM for semantic analysis. Loads prompt from `prompts/ideology_analysis.md` on every call for hot updates.

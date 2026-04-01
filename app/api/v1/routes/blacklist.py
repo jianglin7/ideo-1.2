@@ -33,6 +33,11 @@ def webhook_reload() -> BlacklistData:
 @track_service_call("blacklist_check")
 def check_blacklist(body: BlacklistCheckRequest) -> BlacklistCheckResponse:
     """黑名单检测接口：检测 ASR 片段是否命中黑名单关键词"""
+
+    # 获取 request_id
+    from app.middleware.request_id import get_request_id
+    request_id = get_request_id()
+
     if not body.segments:
         raise BadRequestException("segments 不能为空")
     if len(body.segments) > MAX_SEGMENTS:
@@ -62,7 +67,7 @@ def check_blacklist(body: BlacklistCheckRequest) -> BlacklistCheckResponse:
     # 执行黑名单检测
     hits = blacklist_filter.filter_slices(slices)
 
-    return BlacklistCheckResponse(hits=hits)
+    return BlacklistCheckResponse(hits=hits, request_id=request_id)
 
 
 # ── CRUD 管理接口 ──────────────────────────────────────────────────────────

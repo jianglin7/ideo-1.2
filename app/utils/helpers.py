@@ -10,14 +10,22 @@ def build_part_lines(segments: List[Any], window_seconds: float = 240.0) -> List
     current_start = None
     current_end = 0
 
-    for idx, seg in enumerate(segments):
+    for seg in segments:
         start_time = getattr(seg, 'start_time', 0) if hasattr(seg, 'start_time') else seg.get('start_time', 0)
         end_time = getattr(seg, 'end_time', 0) if hasattr(seg, 'end_time') else seg.get('end_time', 0)
         text = getattr(seg, 'text', '') if hasattr(seg, 'text') else seg.get('text', '')
 
-        # 转换为 float
-        start_time = float(start_time)
-        end_time = float(end_time)
+        # 转换为 float,添加异常处理
+        try:
+            start_time = float(start_time)
+            end_time = float(end_time)
+        except (ValueError, TypeError) as e:
+            # 时间格式错误,跳过该片段
+            continue
+
+        # 验证时间有效性
+        if start_time < 0 or end_time < 0 or start_time > end_time:
+            continue
 
         if current_start is None:
             # 第一个片段
@@ -30,7 +38,7 @@ def build_part_lines(segments: List[Any], window_seconds: float = 240.0) -> List
             duration = new_end - current_start
             if duration > window_seconds:
                 # 超过窗口，输出当前累积，开始新的
-                print(f"[合并] 片段{idx}: 超过窗口! 输出短句, 长度: {current_end - current_start:.2f}s")
+                # print(f"[合并] 片段{idx}: 超过窗口! 输出短句, 长度: {current_end - current_start:.2f}s")
                 lines.append(f"{current_start}-{current_end}: {current_text}")
                 current_start = start_time
                 current_text = text

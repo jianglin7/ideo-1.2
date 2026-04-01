@@ -16,14 +16,11 @@ from app.services.llm_executor import chat_raw
 
 @contextmanager
 def StageTimer(stage_name: str):
-    """用于统计代码块执行时间的上下文管理器"""
-    start_time = time.perf_counter()
-    log.info(f"▶️ [开始] {stage_name} ...")
+    """用于统计代码块执行时间的上下文管理器（静默模式）"""
     try:
         yield
     finally:
-        elapsed = time.perf_counter() - start_time
-        log.info(f"⏹️ [结束] {stage_name} | 耗时: {elapsed:.4f}s")
+        pass
 
 try:
     from app.core.logging import get_logger
@@ -215,7 +212,7 @@ async def _initial_check_part(*, system_prompt: str, part_lines: List[str], cour
     context_header = f"课程名称: {course_name}\n\n以下是课堂教学内容片段，请按照规则进行价值观异常分析：\n\n"
     user_prompt = context_header + "\n".join(texts_only) if texts_only else "空内容"
 
-    log.debug(f"[初检请求] 课程: {course_name}, 行数: {len(part_lines)}")
+    # log.debug(f"[初检请求] 课程: {course_name}, 行数: {len(part_lines)}")
     # log.info(f"[初检输入文本]\n{user_prompt}")
 
     try:
@@ -229,9 +226,9 @@ async def _initial_check_part(*, system_prompt: str, part_lines: List[str], cour
         log.error(f"[初检] LLM调用失败: {e}")
         return [], {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}, True
 
-    log.debug(f"[初检响应] tokens: {usage}")
-    log.info(f"[初检原始内容]\n{content}")
-    log.info(f"[初检原始内容长度] {len(content)} 字符")
+    # log.debug(f"[初检响应] tokens: {usage}")
+    # log.info(f"[初检原始内容]\n{content}")
+    # log.info(f"[初检原始内容长度] {len(content)} 字符")
 
     try:
         data = parse_json_relaxed(content)
@@ -255,12 +252,12 @@ async def _initial_check_part(*, system_prompt: str, part_lines: List[str], cour
             input_time = f"{match.group(1)}-{match.group(2)}"
             input_text = match.group(3)
 
-    # 输出初检结果对应关系
-    print(f"\n[初检结果对应]")
-    print(f"  输入时间: {input_time}")
-    print(f"  输入文本: {input_text[:100]}...")
-    print(f"  LLM输出: {str(data)[:200]}...")
-    print()
+    # # 输出初检结果对应关系
+    # print(f"\n[初检结果对应]")
+    # print(f"  输入时间: {input_time}")
+    # print(f"  输入文本: {input_text[:100]}...")
+    # print(f"  LLM输出: {str(data)[:200]}...")
+    # print()
 
     if isinstance(data, dict):
         result_data = data.get("result")
@@ -303,7 +300,7 @@ async def _initial_check_part(*, system_prompt: str, part_lines: List[str], cour
             else:
                 has_abnormal_field = False
 
-    log.info(f"[初检完成] 发现 {len(candidates)} 条疑似异常, has_abnormal_field={has_abnormal_field}")
+    # log.info(f"[初检完成] 发现 {len(candidates)} 条疑似异常, has_abnormal_field={has_abnormal_field}")
     return candidates, usage, has_abnormal_field
 
 

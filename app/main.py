@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
 from app.api.v1.routes import analysis, blacklist, stance, value_judgment
-from app.services import lexicon_filter, llm_client
+from app.services import lexicon_filter, blacklist_filter, llm_client
 
 # 配置日志轮转
 log_dir = Path("logs")
@@ -22,10 +22,15 @@ handlers = [
 ]
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.DEBUG,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     handlers=handlers
 )
+
+# 屏蔽第三方库的 DEBUG 日志
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("urllib3").setLevel(logging.WARNING)
 
 scheduler = BackgroundScheduler()
 
@@ -40,15 +45,49 @@ async def lifespan(app: FastAPI):
         minute=0,
         id="lexicon_daily_reload"
     )
+    scheduler.add_job(
+        blacklist_filter.reload_from_source,
+        trigger="cron",
+        hour=2,
+        minute=0,
+        id="blacklist_daily_reload"
+    )
     scheduler.start()
-    logging.info("定时任务已启动：每天 02:00 自动刷新词库")
-    yield
-    # 关闭时：停止定时任务和清理 HTTP 客户端
-    scheduler.shutdown()
-    await llm_client.close_http_client()
+    logging.info("定时任务已启动：每天 02:00 自动刷新词库和黑名单")
+
+    try:
+        yield
+    finally:
+        # 关闭时：停止定时任务和清理 HTTP 客户端
+        logging.info("正在关闭服务...")
+        try:
+            scheduler.shutdown(wait=False)
+        except Exception as e:
+            logging.error(f"关闭定时任务失败: {e}")
+
+        try:
+            await llm_client.close_http_client()
+        except Exception as e:
+            logging.error(f"关闭 HTTP 客户端失败: {e}")
+
+        logging.info("服务已关闭")
 
 
 app = FastAPI(title="思政融入度检测 API", version="1.0.0", lifespan=lifespan)
+
+# 添加请求 ID 中间件
+from app.middleware.request_id import RequestIDMiddleware
+app.add_middleware(RequestIDMiddleware)
+
+# 添加 API 限流（压测时可注释此部分）
+# from slowapi import Limiter, _rate_limit_exceeded_handler
+# from slowapi.util import get_remote_address
+# from slowapi.errors import RateLimitExceeded
+
+# 限流配置：300次/分钟 = 5 req/s
+# limiter = Limiter(key_func=get_remote_address, default_limits=["300/minute"])
+# app.state.limiter = limiter
+# app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 app.include_router(analysis.router)
 app.include_router(blacklist.router)
@@ -58,4 +97,21 @@ app.include_router(value_judgment.router)
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok"}
+    from app.services.circuit_breaker import circuit_breaker
+    from app.services import lexicon_filter, blacklist_filter
+
+    return {
+        "status": "ok",
+        "llm": {
+            "circuit_breaker": "open" if circuit_breaker.is_open else "closed",
+            "failure_count": circuit_breaker.failure_count
+        },
+        "lexicon": {
+            "loaded": len(lexicon_filter.get_data().categories) > 0,
+            "categories_count": len(lexicon_filter.get_data().categories)
+        },
+        "blacklist": {
+            "loaded": len(blacklist_filter.get_data().categories) > 0,
+            "categories_count": len(blacklist_filter.get_data().categories)
+        }
+    }

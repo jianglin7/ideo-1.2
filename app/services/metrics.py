@@ -48,6 +48,7 @@ class Metrics:
             if success:
                 self.service_calls[service_name]["success"] += 1
                 self.service_latencies[service_name].append(latency)
+                # 限制列表大小，防止内存无限增长
                 if len(self.service_latencies[service_name]) > self.MAX_LATENCY_RECORDS:
                     self.service_latencies[service_name].pop(0)
             else:

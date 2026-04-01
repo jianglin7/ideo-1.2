@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  ideology-api:
+    build: .
+    image: ideology-analysis:v1.0
+    container_name: ideology-api
+    ports:
+      - "8003:8003"
+    environment:
+      - LLM_BASE_URL=${LLM_BASE_URL}
+      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_MODEL=${LLM_MODEL}
+      - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-300}
+      - CIRCUIT_BREAKER_FAILURE_THRESHOLD=${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-50}
+      - CIRCUIT_BREAKER_TIMEOUT_SECONDS=${CIRCUIT_BREAKER_TIMEOUT_SECONDS:-60}
+    volumes:
+      - ./logs:/app/logs
+      - ./app/data:/app/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s

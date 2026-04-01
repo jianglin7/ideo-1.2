@@ -47,10 +47,22 @@ def _load_seed() -> LexiconData:
         _lexicon_source = "空"
         logger.warning("本地种子文件不存在：%s，词库为空", path)
         return LexiconData()
-    data = LexiconData.model_validate(json.loads(path.read_text(encoding="utf-8")))
-    _lexicon_source = f"本地: {path}"
-    logger.info("词库从本地种子文件加载：%s，共 %d 个一级分类", path, len(data.categories))
-    return data
+
+    try:
+        content = path.read_text(encoding="utf-8")
+        json_data = json.loads(content)
+        data = LexiconData.model_validate(json_data)
+        _lexicon_source = f"本地: {path}"
+        logger.info("词库从本地种子文件加载：%s，共 %d 个一级分类", path, len(data.categories))
+        return data
+    except json.JSONDecodeError as e:
+        _lexicon_source = "空"
+        logger.error("词库 JSON 格式错误：%s (行 %d, 列 %d)，词库为空", e.msg, e.lineno, e.colno)
+        return LexiconData()
+    except Exception as e:
+        _lexicon_source = "空"
+        logger.error("词库加载失败：%s，词库为空", e)
+        return LexiconData()
 
 
 _store: LexiconData = _load_seed()

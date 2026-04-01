@@ -6,6 +6,7 @@ from app.models.schemas import (
 from app.services import slicer, analyzer, scorer, lexicon_filter
 from app.services.metrics import metrics, track_service_call
 from app.services.circuit_breaker import circuit_breaker
+from app.services import llm_client
 from app.core.config import reload_settings
 from app.core.exceptions import BadRequestException, ServiceUnavailableException, NotFoundException
 
@@ -39,22 +40,32 @@ def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
 @router.post("/run", response_model=AnalysisReport)
 @track_service_call("ideology_analysis")
 async def run_analysis(body: ASRInput) -> AnalysisReport:
+    # 重置 usage 计数器
+    llm_client.reset_usage()
+
+    # 获取 request_id
+    from app.middleware.request_id import get_request_id
+    request_id = get_request_id()
+
     # 参数验证
     if not body.segments:
         raise BadRequestException("segments 不能为空")
     if len(body.segments) > MAX_SEGMENTS:
         raise BadRequestException(f"segments 数量不能超过 {MAX_SEGMENTS}")
+    if body.window_seconds <= 0:
+        raise BadRequestException("window_seconds 必须大于 0")
     if body.window_seconds > MAX_WINDOW_SECONDS:
         raise BadRequestException(f"window_seconds 不能超过 {MAX_WINDOW_SECONDS}")
 
-    # 验证单个 segment
+    # 验证每个 segment
     for i, seg in enumerate(body.segments):
-        if not seg.text.strip():
+        if not seg.text or not seg.text.strip():
             raise BadRequestException(f"segment[{i}] 文本不能为空")
         if len(seg.text) > MAX_SEGMENT_TEXT_LENGTH:
             raise BadRequestException(
                 f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {MAX_SEGMENT_TEXT_LENGTH}"
             )
+        # 验证时间格式和有效性
         try:
             start = float(seg.start_time)
             end = float(seg.end_time)
@@ -63,7 +74,7 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
             if start >= end:
                 raise BadRequestException(f"segment[{i}] start_time 必须小于 end_time")
         except (ValueError, TypeError):
-            raise BadRequestException(f"segment[{i}] 时间格式错误")
+            raise BadRequestException(f"segment[{i}] 时间格式错误，必须为数字")
 
     # 检查熔断器状态
     if circuit_breaker.is_open:
@@ -83,11 +94,17 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
 
     ideology_seconds = _merge_ideology_seconds(results)
     score = scorer.compute_score(results, total_seconds, cfg)
+
+    # 获取累计的 usage
+    usage = llm_client.get_usage()
+
     return AnalysisReport(
         total_seconds=f"{total_seconds:.2f}",
         ideology_seconds=f"{ideology_seconds:.2f}",
         ideology_slices=[s for s in results if s.has_ideology],
         score=score,
+        usage=usage,
+        request_id=request_id
     )
 
 
@@ -103,8 +120,12 @@ async def get_circuit_breaker_status() -> dict:
 
 @router.post("/reload-config")
 async def reload_config() -> dict:
-    reload_settings()
-    return {"status": "ok", "message": "配置已重新加载"}
+    """热重载配置（需谨慎使用）"""
+    try:
+        reload_settings()
+        return {"status": "ok", "message": "配置已重新加载"}
+    except Exception as e:
+        raise ServiceUnavailableException(f"配置重载失败: {str(e)}")
 
 
 # ── 词库管理接口 ──────────────────────────────────────────────────────────

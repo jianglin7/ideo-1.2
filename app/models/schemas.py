@@ -1,5 +1,5 @@
 from __future__ import annotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Literal, TypeVar
 
 
@@ -50,10 +50,12 @@ class ScoreDetail(BaseModel):
 
 
 class AnalysisReport(BaseModel):
+    request_id: str = Field(default="", description="请求ID")
     total_seconds: str
     ideology_seconds: str
     ideology_slices: list[SliceAnalysis]
     score: ScoreDetail
+    usage: "UsageInfo" = Field(default_factory=lambda: UsageInfo())
 
 
 # ── 词库三级结构 ──────────────────────────────────────────────────────────────
@@ -61,6 +63,14 @@ class AnalysisReport(BaseModel):
 class LexiconLevel2(BaseModel):
     name: str
     keywords: list[str] = Field(default_factory=list)
+
+    @field_validator('keywords', mode='before')
+    @classmethod
+    def convert_keywords_to_str(cls, v):
+        """自动将整数关键词转换为字符串"""
+        if isinstance(v, list):
+            return [str(item) if not isinstance(item, str) else item for item in v]
+        return v
 
 
 class LexiconLevel1(BaseModel):
@@ -141,7 +151,9 @@ class StanceSegmentResult(BaseModel):
 
 class StanceCheckResponse(BaseModel):
     """立场研判响应"""
+    request_id: str = Field(default="", description="请求ID")
     results: list[StanceSegmentResult] = Field(description="各片段的检测结果")
+    usage: "UsageInfo" = Field(default_factory=lambda: UsageInfo())
 
 
 # ── 价值观判断 ──────────────────────────────────────────────────────────────
@@ -197,8 +209,10 @@ class UsageInfo(BaseModel):
 
 class ValueJudgmentResponse(BaseModel):
     """价值观判断响应"""
+    request_id: str = Field(default="", description="请求ID")
     model: str
     result: ValueJudgmentResult
+    usage: UsageInfo = Field(default_factory=lambda: UsageInfo())
 
 
 # ── 黑名单 ──────────────────────────────────────────────────────────────────
@@ -207,6 +221,14 @@ class BlacklistCategory(BaseModel):
     """黑名单实体库"""
     name: str
     keywords: list[str] = Field(default_factory=list)
+
+    @field_validator('keywords', mode='before')
+    @classmethod
+    def convert_keywords_to_str(cls, v):
+        """自动将整数关键词转换为字符串"""
+        if isinstance(v, list):
+            return [str(item) if not isinstance(item, str) else item for item in v]
+        return v
 
 
 class BlacklistData(BaseModel):
@@ -236,4 +258,5 @@ class BlacklistCheckRequest(BaseModel):
 
 class BlacklistCheckResponse(BaseModel):
     """黑名单检测响应"""
+    request_id: str = Field(default="", description="请求ID")
     hits: list[BlacklistHit] = Field(description="命中的黑名单记录")

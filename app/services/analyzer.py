@@ -72,10 +72,25 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
             highlights=[],
         )
 
+    # 验证返回结果类型
+    if not isinstance(result, dict):
+        logger.error(f"LLM 返回非字典类型: {type(result)}")
+        return SliceAnalysis(
+            start_time=str(sl.start_time),
+            end_time=str(sl.end_time),
+            text=sl.text,
+            has_ideology=False,
+            dimensions=[],
+            naturalness="低",
+            summary="",
+            evidence="LLM 返回格式错误",
+            highlights=[],
+        )
+
     has_ideology = bool(result.get("has_ideology", False))
 
     naturalness = result.get("naturalness", "低")
-    if naturalness not in ("高", "中", "低"):
+    if not isinstance(naturalness, str) or naturalness not in ("高", "中", "低"):
         naturalness = "低"
 
     # 从匹配的关键词中提取二级分类（去重）
@@ -85,6 +100,14 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
     if not isinstance(highlights, list):
         highlights = []
 
+    summary = result.get("summary", "")
+    if not isinstance(summary, str):
+        summary = ""
+
+    evidence = result.get("evidence", "")
+    if not isinstance(evidence, str):
+        evidence = ""
+
     return SliceAnalysis(
         start_time=str(sl.start_time),
         end_time=str(sl.end_time),
@@ -92,8 +115,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
         has_ideology=has_ideology,
         dimensions=dimensions,
         naturalness=naturalness,
-        summary=result.get("summary", ""),
-        evidence=result.get("evidence", ""),
+        summary=summary,
+        evidence=evidence,
         highlights=highlights,
     )
 

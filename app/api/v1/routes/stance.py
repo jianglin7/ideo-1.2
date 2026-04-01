@@ -1,7 +1,7 @@
 import asyncio
 from fastapi import APIRouter
 from app.models.schemas import StanceCheckRequest, StanceCheckResponse, StanceSegmentResult
-from app.services import stance_checker
+from app.services import stance_checker, llm_client
 from app.services.metrics import track_service_call
 from app.core.exceptions import BadRequestException
 
@@ -16,6 +16,13 @@ MAX_TEXT_LENGTH = 10000
 @track_service_call("stance_check")
 async def check_stance(body: StanceCheckRequest) -> StanceCheckResponse:
     """立场研判接口：每个片段对应一个规则进行检测"""
+
+    # 重置 usage 计数器
+    llm_client.reset_usage()
+
+    # 获取 request_id
+    from app.middleware.request_id import get_request_id
+    request_id = get_request_id()
 
     # 参数验证
     if not body.segments:
@@ -68,4 +75,7 @@ async def check_stance(body: StanceCheckRequest) -> StanceCheckResponse:
         for seg, result in zip(body.segments, results)
     ]
 
-    return StanceCheckResponse(results=segment_results)
+    # 获取累计的 usage
+    usage = llm_client.get_usage()
+
+    return StanceCheckResponse(results=segment_results, usage=usage, request_id=request_id)

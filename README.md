@@ -103,32 +103,41 @@ curl http://localhost:8003/health
 ```
 ideo/
 ├── app/
-│   ├── main.py                      # FastAPI 入口，注册 analysis、blacklist、stance 路由
+│   ├── main.py                      # FastAPI 入口，注册 analysis、blacklist、stance、value_judgment 路由
 │   ├── core/
 │   │   ├── config.py                # pydantic-settings 配置
 │   │   └── exceptions.py            # 自定义异常类
+│   ├── middleware/
+│   │   └── request_id.py            # 请求 ID 追踪中间件
 │   ├── models/
 │   │   └── schemas.py               # 所有 Pydantic 数据模型
 │   ├── api/v1/routes/
-│   │   ├── analysis.py              # 思政分析 + 词库管理（已合并）
+│   │   ├── analysis.py              # 思政分析 + 词库管理
 │   │   ├── blacklist.py             # 黑名单检测 + 管理
-│   │   └── stance.py                # 立场研判
+│   │   ├── stance.py                # 立场研判
+│   │   └── value_judgment.py        # 价值观判断
 │   ├── services/
 │   │   ├── slicer.py                # 贪婪累积切片
 │   │   ├── lexicon_filter.py        # 三级词库粗排 + 内存 CRUD
 │   │   ├── blacklist_filter.py      # 黑名单检测 + 内存 CRUD
-│   │   ├── llm_client.py            # 通用 LLM 客户端（httpx 异步）
+│   │   ├── llm_client.py            # 通用 LLM 客户端（httpx 异步，支持 prompt caching）
 │   │   ├── analyzer.py              # 粗排→LLM精排，并发控制
 │   │   ├── stance_checker.py        # 立场研判 LLM 调用
+│   │   ├── value_judgment.py        # 价值观判断 LLM 调用
 │   │   ├── scorer.py                # 三维打分公式
-│   │   ├── metrics.py               # LLM 调用指标收集
+│   │   ├── metrics.py               # 服务调用指标收集
 │   │   └── circuit_breaker.py       # 熔断器
+│   ├── utils/
+│   │   └── helpers.py               # 工具函数（时间窗口合并等）
 │   └── data/
 │       ├── lexicon.json             # 词库种子数据
 │       └── blacklist.json           # 黑名单种子数据
 ├── prompts/
 │   ├── ideology_analysis.md         # 思政分析提示词（热更新）
-│   └── stance_check.md              # 立场研判提示词（热更新）
+│   ├── stance_check.md              # 立场研判提示词（热更新）
+│   └── value_judgment.md            # 价值观判断提示词（热更新）
+├── logs/                            # 日志目录（自动创建）
+│   └── app.log                      # 应用日志（自动轮转）
 ├── .env                             # 环境变量（不提交 git）
 └── requirements.txt
 ```
@@ -1002,7 +1011,317 @@ LLM 调用失败时自动重试最多 3 次（指数退避：1s → 2s → 4s）
 
 ---
 
-## 12. 扩展与定制
+## 13. 生产级特性
+
+### 13.1 请求追踪
+
+每个请求自动分配唯一 `request_id`（UUID），用于日志关联和问题排查。
+
+**请求头：**
+```bash
+curl -H "X-Request-ID: custom-id-123" http://localhost:8003/v1/ideology-analysis/run
+```
+
+**响应头：**
+```
+X-Request-ID: custom-id-123
+```
+
+**日志示例：**
+```
+2026-03-31 08:00:00 [INFO] [abc-123] POST /v1/ideology-analysis/run - 开始
+2026-03-31 08:00:05 [INFO] [abc-123] POST /v1/ideology-analysis/run - 完成 (200) 5.234s
+```
+
+### 13.2 API 限流
+
+基于 IP 地址的速率限制，防止滥用：
+- 默认限制：60 次/分钟
+- 超限返回 429 状态码
+
+### 13.3 健康检查增强
+
+`GET /health` 返回详细系统状态：
+
+```json
+{
+  "status": "ok",
+  "llm": {
+    "circuit_breaker": "closed",
+    "failure_count": 0
+  },
+  "lexicon": {
+    "loaded": true,
+    "categories_count": 4
+  },
+  "blacklist": {
+    "loaded": true,
+    "categories_count": 3
+  }
+}
+```
+
+### 13.4 Token 使用统计
+
+所有 LLM 接口返回 token 使用情况，便于成本核算：
+
+```json
+{
+  "usage": {
+    "prompt_tokens": 1250,
+    "completion_tokens": 180,
+    "total_tokens": 1430
+  }
+}
+```
+
+**支持接口：**
+- `POST /v1/ideology-analysis/run`
+- `POST /v1/ideology-stance/check`
+- `POST /v1/value-judgment/check`
+
+### 13.5 Prompt Caching 优化
+
+针对豆包模型自动启用 prompt caching，大幅降低 token 成本：
+
+```bash
+LLM_MODEL=doubao-seed-2-0-mini-260215
+```
+
+**成本节省：**
+- 价值观检测：从 ~4000 tokens 降至 ~1100 tokens（节省 73%）
+- 系统提示词缓存命中后按 1/10 价格计费
+
+### 13.6 定时任务
+
+系统自动在每天 02:00 刷新词库，保持数据最新：
+
+```
+2026-03-31 02:00:00 [INFO] 定时任务已启动：每天 02:00 自动刷新词库
+```
+
+### 13.7 监控指标
+
+`GET /v1/ideology-analysis/metrics` 提供完整的服务监控数据：
+
+```json
+{
+  "llm": {
+    "calls_total": 1500,
+    "calls_success": 1485,
+    "calls_failed": 15,
+    "success_rate": 99.0,
+    "latency_avg_ms": 1250.5,
+    "latency_p50_ms": 1180.0,
+    "latency_p99_ms": 2300.0,
+    "error_counts": {
+      "timeout": 10,
+      "http_429": 5
+    }
+  },
+  "services": {
+    "ideology_analysis": {
+      "total": 500,
+      "success": 495,
+      "failed": 5,
+      "success_rate": 99.0,
+      "latency_avg_ms": 3500.0,
+      "latency_p50_ms": 3200.0,
+      "latency_p99_ms": 5000.0
+    },
+    "blacklist": {...},
+    "stance": {...},
+    "value_judgment": {...}
+  }
+}
+```
+
+### 13.8 熔断保护
+
+LLM 连续失败达到阈值后自动熔断，避免雪崩：
+
+```bash
+CIRCUIT_BREAKER_FAILURE_THRESHOLD=10
+CIRCUIT_BREAKER_TIMEOUT_SECONDS=60
+```
+
+**熔断状态查询：**
+```bash
+curl http://localhost:8003/v1/ideology-analysis/circuit-breaker
+```
+
+### 13.9 并发控制
+
+通过 Semaphore 限制 LLM 并发调用数，防止资源耗尽：
+
+```bash
+LLM_MAX_CONCURRENCY=20
+```
+
+### 13.10 日志轮转
+
+自动管理日志文件，防止磁盘占满：
+- 单文件最大 10MB
+- 保留 3 个备份文件
+- 日志路径：`logs/app.log`
+
+### 13.11 日志查看与问题排查
+
+#### 日志查看方式
+
+**实时查看日志：**
+```bash
+# 查看最新日志
+tail -f logs/app.log
+
+# 查看最近100行
+tail -n 100 logs/app.log
+
+# 搜索特定请求ID的日志
+grep "abc-123" logs/app.log
+
+# 搜索错误日志
+grep "ERROR" logs/app.log
+
+# 查看特定时间段的日志
+grep "2026-03-31 08:" logs/app.log
+```
+
+**日志级别：**
+- `DEBUG`: 详细调试信息（包含请求参数、LLM 输入输出）
+- `INFO`: 关键流程信息（请求开始/结束、耗时）
+- `WARNING`: 警告信息（LLM 拒绝、格式异常）
+- `ERROR`: 错误信息（调用失败、异常堆栈）
+
+**日志格式：**
+```
+2026-03-31 08:00:00 [INFO] [abc-123] POST /v1/ideology-analysis/run - 开始
+2026-03-31 08:00:05 [INFO] [abc-123] POST /v1/ideology-analysis/run - 完成 (200) 5.234s
+```
+
+每条日志包含：时间戳、级别、Request ID、模块名、消息内容
+
+#### 问题排查策略
+
+**1. 获取 Request ID**
+
+每个请求的响应头都会返回 `X-Request-ID`，业务方应记录此 ID 用于问题排查：
+
+```bash
+# 命令行测试
+curl -i http://localhost:8003/v1/ideology-analysis/run \
+  -H "Content-Type: application/json" \
+  -d '{"segments": [...]}'
+
+# 响应头示例
+HTTP/1.1 200 OK
+X-Request-ID: abc-123-def-456
+Content-Type: application/json
+```
+
+**业务方集成建议：**
+- 从响应头提取 `X-Request-ID` 并记录到业务日志
+- 发生错误时，将 Request ID 提供给运维人员排查
+- 可选：在请求头中主动传入 `X-Request-ID`（自定义 ID）
+
+**集成示例：**
+
+```python
+# Python 示例
+import requests
+import logging
+
+response = requests.post(
+    "http://localhost:8003/v1/ideology-analysis/run",
+    json={"segments": [...]},
+    headers={"X-Request-ID": "biz-order-12345"}  # 可选：使用业务ID
+)
+
+request_id = response.headers.get("X-Request-ID")
+logging.info(f"思政分析完成，Request ID: {request_id}")
+
+if response.status_code != 200:
+    logging.error(f"请求失败，Request ID: {request_id}，请联系运维排查")
+```
+
+```java
+// Java 示例
+import okhttp3.*;
+
+OkHttpClient client = new OkHttpClient();
+Request request = new Request.Builder()
+    .url("http://localhost:8003/v1/ideology-analysis/run")
+    .post(RequestBody.create(json, MediaType.parse("application/json")))
+    .addHeader("X-Request-ID", "biz-order-12345")  // 可选
+    .build();
+
+Response response = client.newCall(request).execute();
+String requestId = response.header("X-Request-ID");
+logger.info("思政分析完成，Request ID: " + requestId);
+```
+
+```javascript
+// JavaScript/Node.js 示例
+const axios = require('axios');
+
+const response = await axios.post(
+  'http://localhost:8003/v1/ideology-analysis/run',
+  { segments: [...] },
+  { headers: { 'X-Request-ID': 'biz-order-12345' } }  // 可选
+);
+
+const requestId = response.headers['x-request-id'];
+console.log(`思政分析完成，Request ID: ${requestId}`);
+
+// 错误处理
+try {
+  await axios.post(...);
+} catch (error) {
+  const requestId = error.response?.headers['x-request-id'];
+  console.error(`请求失败，Request ID: ${requestId}，请联系运维排查`);
+}
+```
+
+**2. 追踪完整请求链**
+```bash
+# 用 Request ID 过滤日志
+grep "[abc-123]" logs/app.log
+```
+
+**3. 常见问题排查**
+
+| 问题 | 排查方法 |
+|------|----------|
+| LLM 调用失败 | 搜索 "LLM 调用失败" 或 "ERROR"，检查熔断器状态 |
+| 响应超时 | 搜索 "timeout"，检查 LLM_MAX_CONCURRENCY 配置 |
+| 词库未加载 | 检查 `/health` 接口，查看 lexicon.loaded 状态 |
+| Token 消耗异常 | 查看响应中的 usage 字段，检查是否启用 prompt caching |
+| 熔断器开启 | 访问 `/v1/ideology-analysis/circuit-breaker` 查看状态 |
+
+**4. 性能分析**
+```bash
+# 查看慢请求（耗时 > 5s）
+grep "完成" logs/app.log | awk '$NF > 5'
+
+# 统计接口调用次数
+grep "POST /v1/" logs/app.log | cut -d' ' -f4 | sort | uniq -c
+```
+
+**5. 调试模式**
+
+修改 `app/main.py` 启用 DEBUG 级别：
+```python
+logging.basicConfig(
+    level=logging.DEBUG,  # 改为 DEBUG
+    ...
+)
+```
+
+重启服务后可看到详细的请求参数、LLM 输入输出等信息。
+
+---
+
+## 14. 扩展与定制
 
 ### 更换 LLM 后端
 
