@@ -63,7 +63,8 @@ async def check_value_judgment(body: ValueJudgmentRequest) -> ValueJudgmentRespo
 
     req_obj = ValueJudgmentRequestObject(
         course_name=body.course_name,
-        textSegments=text_segments
+        textSegments=text_segments,
+        window_seconds=body.window_seconds
     )
 
     # 执行价值观判断

@@ -3,8 +3,8 @@ version: '3.8'
 services:
   ideology-api:
     build: .
-    image: ideology-analysis:v1.0
-    container_name: ideology-api
+    image: ideology-analysis_20260331:v1.0.2
+    container_name: ideology-analysis_0331_v1.0.2
     ports:
       - "8003:8003"
     environment:
