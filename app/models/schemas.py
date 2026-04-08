@@ -256,6 +256,19 @@ class BlacklistCheckRequest(BaseModel):
     window_seconds: int = Field(default=60, gt=0, description="切片窗口大小（秒）")
 
 
+class SensitiveCheckRequest(BaseModel):
+    """敏感词检测请求"""
+    segments: list[ASRSegment] = Field(description="ASR 转录片段列表")
+    secondary_check: bool = Field(default=False, description="是否启用 LLM 二次语义验证")
+
+
+class SensitiveCheckResponse(BaseModel):
+    """敏感词检测响应"""
+    request_id: str = Field(default="", description="请求ID")
+    hits: list[BlacklistHit] = Field(description="命中的敏感词记录")
+    usage: "UsageInfo" = Field(default_factory=lambda: UsageInfo())
+
+
 class BlacklistCheckResponse(BaseModel):
     """黑名单检测响应"""
     request_id: str = Field(default="", description="请求ID")

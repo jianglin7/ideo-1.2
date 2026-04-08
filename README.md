@@ -11,10 +11,11 @@
 7. [打分算法](#7-打分算法)
 8. [词库管理](#8-词库管理)
 9. [黑名单管理](#9-黑名单管理)
-10. [立场研判](#10-立场研判)
-11. [价值观判断](#11-价值观判断)
-12. [LLM 提示词](#12-llm-提示词)
-13. [扩展与定制](#13-扩展与定制)
+10. [敏感词检测](#10-敏感词检测)
+11. [立场研判](#11-立场研判)
+12. [价值观判断](#12-价值观判断)
+13. [LLM 提示词](#13-llm-提示词)
+14. [扩展与定制](#14-扩展与定制)
 
 ---
 
@@ -103,7 +104,7 @@ curl http://localhost:8003/health
 ```
 ideo/
 ├── app/
-│   ├── main.py                      # FastAPI 入口，注册 analysis、blacklist、stance、value_judgment 路由
+│   ├── main.py                      # FastAPI 入口，注册 analysis、blacklist、stance、value_judgment、sensitive 路由
 │   ├── core/
 │   │   ├── config.py                # pydantic-settings 配置
 │   │   └── exceptions.py            # 自定义异常类
@@ -114,12 +115,14 @@ ideo/
 │   ├── api/v1/routes/
 │   │   ├── analysis.py              # 思政分析 + 词库管理
 │   │   ├── blacklist.py             # 黑名单检测 + 管理
+│   │   ├── sensitive.py             # 敏感词检测
 │   │   ├── stance.py                # 立场研判
 │   │   └── value_judgment.py        # 价值观判断
 │   ├── services/
 │   │   ├── slicer.py                # 贪婪累积切片
 │   │   ├── lexicon_filter.py        # 三级词库粗排 + 内存 CRUD
 │   │   ├── blacklist_filter.py      # 黑名单检测 + 内存 CRUD
+│   │   ├── sensitive_filter.py      # 敏感词检测（只读本地文件）
 │   │   ├── llm_client.py            # 通用 LLM 客户端（httpx 异步，支持 prompt caching）
 │   │   ├── analyzer.py              # 粗排→LLM精排，并发控制
 │   │   ├── stance_checker.py        # 立场研判 LLM 调用
@@ -131,7 +134,8 @@ ideo/
 │   │   └── helpers.py               # 工具函数（时间窗口合并等）
 │   └── data/
 │       ├── lexicon.json             # 词库种子数据
-│       └── blacklist.json           # 黑名单种子数据
+│       ├── blacklist.json           # 黑名单种子数据
+│       └── sensitive.json           # 敏感词库种子数据
 ├── prompts/
 │   ├── ideology_analysis.md         # 思政分析提示词（热更新）
 │   ├── stance_check.md              # 立场研判提示词（热更新）
@@ -789,7 +793,77 @@ curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywor
 
 ---
 
-## 10. 立场研判
+## 10. 敏感词检测
+
+敏感词检测用于检测课堂内容中的敏感词汇，词库从本地文件加载，支持 webhook 触发更新。
+
+### 与黑名单的区别
+
+| 对比项 | 黑名单 | 敏感词 |
+|--------|--------|--------|
+| 词库来源 | 远端 URL 或本地文件 | 仅本地文件 |
+| 词库管理 | 支持 CRUD | 仅支持更新（webhook reload） |
+| 数据结构 | 分类 + 关键词 | 分类 + 关键词 |
+
+### API 接口
+
+#### `POST /v1/sensitive/check`
+
+敏感词检测接口，对每条 segment 逐一匹配，不合并短句。
+
+**请求体：**
+
+```json
+{
+  "segments": [
+    {"start_time": 0.0, "end_time": 10.0, "text": "课堂内容..."},
+    {"start_time": 10.0, "end_time": 20.0, "text": "继续内容..."}
+  ]
+}
+```
+
+**响应体：**
+
+```json
+{
+  "request_id": "abc-123",
+  "hits": [
+    {
+      "start_time": "0.0",
+      "end_time": "60.0",
+      "text": "片段文本内容",
+      "keywords": [
+        {"category": "分类名称", "keyword": "命中的关键词"}
+      ]
+    }
+  ]
+}
+```
+
+#### `GET /v1/sensitive`
+
+获取完整敏感词库。
+
+#### `POST /v1/sensitive/webhook/reload`
+
+从本地文件 `app/data/sensitive.json` 重新加载敏感词库。
+
+**词库文件格式：**
+
+```json
+{
+  "categories": [
+    {
+      "name": "分类名称",
+      "keywords": ["词1", "词2", "词3"]
+    }
+  ]
+}
+```
+
+---
+
+## 11. 立场研判
 
 立场研判功能基于大模型的语义分析能力，根据自定义规则判断文本内容是否存在违规表述。
 

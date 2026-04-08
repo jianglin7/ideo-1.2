@@ -695,7 +695,100 @@ POST /v1/blacklist/webhook/reload
 
 ---
 
-## 4. 立场研判
+## 4. 敏感词检测
+
+### 4.1 敏感词检测
+
+**接口**: `POST /v1/sensitive/check`
+
+**描述**: 检测ASR片段是否命中敏感词库关键词。
+
+**请求参数**:
+
+| 参数名 | 类型 | 必填 | 说明 | 限制 |
+|--------|------|------|------|------|
+| segments | array | 是 | ASR转录片段列表 | 最多10000条 |
+| segments[].start_time | number | 是 | 开始时间（秒） | ≥ 0 |
+| segments[].end_time | number | 是 | 结束时间（秒） | > start_time |
+| segments[].text | string | 是 | 转录文本 | 最多5000字符 |
+
+**请求示例**:
+```json
+{
+  "segments": [
+    {"start_time": 0, "end_time": 10, "text": "今天我们来讲一下..."},
+    {"start_time": 10, "end_time": 20, "text": "继续讲解内容..."}
+  ]
+}
+```
+
+**响应示例**:
+```json
+{
+  "request_id": "abc123",
+  "hits": [
+    {
+      "start_time": "0.0",
+      "end_time": "10.0",
+      "text": "今天我们来讲一下...",
+      "keywords": [
+        {
+          "category": "分类名称",
+          "keyword": "命中的关键词"
+        }
+      ]
+    }
+  ]
+}
+```
+
+**可能的错误码**:
+
+| HTTP状态码 | 错误信息 | 说明 |
+|-----------|---------|------|
+| 400 | segments 不能为空 | 未提供segments参数 |
+| 400 | segments 数量不能超过 10000 | segments数量超限 |
+| 400 | segment[i] 文本不能为空 | 文本为空 |
+| 400 | segment[i] 文本长度超过限制 5000 | 文本过长 |
+
+---
+
+### 4.2 获取敏感词库
+
+**接口**: `GET /v1/sensitive`
+
+**描述**: 获取完整的敏感词库数据。
+
+**响应示例**:
+```json
+{
+  "categories": [
+    {
+      "name": "分类名称",
+      "keywords": ["词1", "词2"]
+    }
+  ]
+}
+```
+
+---
+
+### 4.3 重新加载敏感词库
+
+**接口**: `POST /v1/sensitive/webhook/reload`
+
+**描述**: 从本地文件重新加载敏感词库（词库文件更新后调用）。
+
+**响应示例**:
+```json
+{
+  "categories": [...]
+}
+```
+
+---
+
+## 5. 立场研判
 
 ### 4.1 立场研判检测
 

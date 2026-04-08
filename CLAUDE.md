@@ -16,7 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This repository is a small FastAPI service that analyzes ASR transcript segments for课堂”思政融入度” and returns a scored JSON report.
 
-- `app/main.py` creates the FastAPI app with request ID middleware and API rate limiting (60/min per IP). Registers analysis, blacklist, stance, and value judgment routers. Exposes enhanced `GET /health` with detailed status. Configures daily scheduled task (02:00) to auto-reload lexicon. The lifespan context manager handles startup (scheduler initialization) and shutdown (scheduler cleanup, HTTP client cleanup).
+- `app/main.py` creates the FastAPI app with request ID middleware and API rate limiting (60/min per IP). Registers analysis, blacklist, stance, value judgment, and sensitive routers. Exposes enhanced `GET /health` with detailed status. Configures daily scheduled task (02:00) to auto-reload lexicon, blacklist, and sensitive word list. The lifespan context manager handles startup (scheduler initialization) and shutdown (scheduler cleanup, HTTP client cleanup).
 - `app/middleware/request_id.py` provides request tracking with unique UUID for each request. Logs request start/end with duration. Returns `X-Request-ID` in response headers.
 - `app/api/v1/routes/analysis.py` exposes思政分析和词库管理接口：
   - `POST /v1/ideology-analysis/run` - 思政融入度分析（输入限制：segments ≤ 10000 条，单个 segment 文本 ≤ 5000 字符，window_seconds ≤ 600）。返回包含 usage (token 统计)。
@@ -40,11 +40,16 @@ This repository is a small FastAPI service that analyzes ASR transcript segments
 - `prompts/ideology_analysis.md` is read on every LLM call, so prompt edits take effect without restarting the server. The prompt no longer includes a lexicon summary; matched keywords are passed dynamically in the user message.
 - `app/services/lexicon_filter.py` loads lexicon data once at startup, preferring `LEXICON_SOURCE_URL` and otherwise using `app/data/lexicon.json`. When remote load succeeds, the data is persisted to local file. Provides `filter_slice()` for keyword pre-filtering and `reload_from_source()` for manual/scheduled refresh with error handling (returns current lexicon on failure to prevent service interruption). Lexicon CRUD endpoints mutate module-level in-memory state only (not persisted to disk).
 - `app/services/blacklist_filter.py` loads blacklist data once at startup, preferring `BLACKLIST_SOURCE_URL` and otherwise using `app/data/blacklist.json`. When remote load succeeds, the data is persisted to local file. Provides `filter_slices()` for detecting blacklist keywords in slices and `reload_from_source()` for manual/scheduled refresh with error handling. Thread-safe with RLock. Includes CRUD functions: `add_category()`, `delete_category()`, `add_keywords()`, `delete_keywords()` (in-memory only, not persisted to disk).
+- `app/services/sensitive_filter.py` loads sensitive word data from local file `app/data/sensitive.json` only (no remote URL). Provides `filter_slices()` for detecting sensitive keywords per segment (no slicing/merging) and `reload_from_source()` for manual/scheduled refresh. Thread-safe with RLock. No CRUD operations.
 - `app/api/v1/routes/blacklist.py` provides blacklist detection and management:
   - `GET /v1/blacklist` - 获取完整黑名单
   - `POST /v1/blacklist/check` - 黑名单检测接口（合并短片段后检测）
   - `POST /v1/blacklist/webhook/reload` - 重新加载黑名单
   - 以及完整的黑名单 CRUD 管理接口（分类、关键词增删）
+- `app/api/v1/routes/sensitive.py` provides sensitive word detection:
+  - `GET /v1/sensitive` - 获取完整敏感词库
+  - `POST /v1/sensitive/check` - 敏感词检测（逐条 segment 匹配，不合并短片段，无 window_seconds 参数）
+  - `POST /v1/sensitive/webhook/reload` - 重新加载敏感词库
 - `app/api/v1/routes/stance.py` provides `POST /v1/ideology-stance/check` for stance checking based on LLM semantic analysis. Uses 1:1 mapping - each segment has its own rule (name + definition). Takes sensitivity level (high/balanced/low) as input, returns violation detection results with confidence levels and evidence.
 - `app/api/v1/routes/value_judgment.py` provides `POST /v1/value-judgment/check` for value judgment analysis:
   - Accepts `course_name`, `segments` (list of TextSegment with start_time, end_time, text), and optional `window_seconds` (default 60s)
