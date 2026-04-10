@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     # 留空则启动时降级读本地种子文件
     lexicon_source_url: str = ""
+    blacklist_source_url: str = ""
 
     data_dir: Path = Path(__file__).parent.parent / "data"
 
@@ -27,8 +28,32 @@ class Settings(BaseSettings):
         return self.data_dir / "lexicon.json"
 
     @property
+    def prompts_dir(self) -> Path:
+        return Path(__file__).parent.parent.parent / "prompts"
+
+    @property
     def prompt_path(self) -> Path:
-        return Path(__file__).parent.parent.parent / "prompts" / "ideology_analysis.md"
+        return self.prompts_dir / "ideology_analysis.md"
+
+    @property
+    def blacklist_seed_path(self) -> Path:
+        return self.data_dir / "blacklist.json"
+
+    @property
+    def sensitive_seed_path(self) -> Path:
+        return self.data_dir / "sensitive.json"
+
+    @property
+    def sensitive_prompt_path(self) -> Path:
+        return self.prompts_dir / "sensitive_secondary_check.md"
+
+    @property
+    def stance_prompt_path(self) -> Path:
+        return self.prompts_dir / "stance_check.md"
+
+    @property
+    def value_judgment_prompt_path(self) -> Path:
+        return self.prompts_dir / "value_judgment.md"
 
 
 settings = Settings()

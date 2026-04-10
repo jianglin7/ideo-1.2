@@ -17,5 +17,4 @@ logs/
 .idea
 *.md
 load_test/
-压测结果*
-=0.1.9
+

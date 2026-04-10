@@ -795,7 +795,7 @@ curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywor
 
 ## 10. 敏感词检测
 
-敏感词检测用于检测课堂内容中的敏感词汇，词库从本地文件加载，支持 webhook 触发更新。
+敏感词检测用于检测课堂内容中的敏感词汇，词库从本地文件加载，支持 webhook 触发更新。支持可选的 LLM 二次语义验证，结合上下文过滤误报。
 
 ### 与黑名单的区别
 
@@ -803,13 +803,20 @@ curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywor
 |--------|--------|--------|
 | 词库来源 | 远端 URL 或本地文件 | 仅本地文件 |
 | 词库管理 | 支持 CRUD | 仅支持更新（webhook reload） |
-| 数据结构 | 分类 + 关键词 | 分类 + 关键词 |
+| LLM 二次验证 | 不支持 | 支持（secondary_check=true） |
 
 ### API 接口
 
 #### `POST /v1/sensitive/check`
 
 敏感词检测接口，对每条 segment 逐一匹配，不合并短句。
+
+**请求参数：**
+
+| 参数名 | 类型 | 必填 | 默认值 | 说明 |
+|--------|------|------|--------|------|
+| segments | array | 是 | - | ASR 转录片段列表（最多10000条，每条最多5000字符） |
+| secondary_check | boolean | 否 | false | 是否启用 LLM 二次语义验证 |
 
 **请求体：**
 
@@ -818,7 +825,8 @@ curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywor
   "segments": [
     {"start_time": 0.0, "end_time": 10.0, "text": "课堂内容..."},
     {"start_time": 10.0, "end_time": 20.0, "text": "继续内容..."}
-  ]
+  ],
+  "secondary_check": false
 }
 ```
 
@@ -830,15 +838,29 @@ curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywor
   "hits": [
     {
       "start_time": "0.0",
-      "end_time": "60.0",
+      "end_time": "10.0",
       "text": "片段文本内容",
       "keywords": [
         {"category": "分类名称", "keyword": "命中的关键词"}
       ]
     }
-  ]
+  ],
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  }
 }
 ```
+
+**二次验证说明：**
+
+`secondary_check: true` 时，对每个命中片段调用 LLM 进行语义判断：
+- 取命中片段前后各 2 条 segment 作为上下文
+- LLM 判断该词在当前语境下是否真正构成敏感内容
+- 判定为误报的命中会从结果中过滤掉
+- 并发数受 `LLM_MAX_CONCURRENCY` 配置控制
+- `usage` 字段统计本次 LLM token 消耗
 
 #### `GET /v1/sensitive`
 

@@ -701,16 +701,17 @@ POST /v1/blacklist/webhook/reload
 
 **接口**: `POST /v1/sensitive/check`
 
-**描述**: 检测ASR片段是否命中敏感词库关键词。
+**描述**: 检测ASR片段是否命中敏感词库关键词。支持 LLM 二次语义验证，结合上下文判断是否为误报。
 
 **请求参数**:
 
-| 参数名 | 类型 | 必填 | 说明 | 限制 |
-|--------|------|------|------|------|
-| segments | array | 是 | ASR转录片段列表 | 最多10000条 |
-| segments[].start_time | number | 是 | 开始时间（秒） | ≥ 0 |
-| segments[].end_time | number | 是 | 结束时间（秒） | > start_time |
-| segments[].text | string | 是 | 转录文本 | 最多5000字符 |
+| 参数名 | 类型 | 必填 | 默认值 | 说明 | 限制 |
+|--------|------|------|--------|------|------|
+| segments | array | 是 | - | ASR转录片段列表 | 最多10000条 |
+| segments[].start_time | number | 是 | - | 开始时间（秒） | ≥ 0 |
+| segments[].end_time | number | 是 | - | 结束时间（秒） | > start_time |
+| segments[].text | string | 是 | - | 转录文本 | 最多5000字符 |
+| secondary_check | boolean | 否 | false | 是否启用 LLM 二次语义验证 | - |
 
 **请求示例**:
 ```json
@@ -718,9 +719,27 @@ POST /v1/blacklist/webhook/reload
   "segments": [
     {"start_time": 0, "end_time": 10, "text": "今天我们来讲一下..."},
     {"start_time": 10, "end_time": 20, "text": "继续讲解内容..."}
-  ]
+  ],
+  "secondary_check": false
 }
 ```
+
+**响应参数**:
+
+| 参数名 | 类型 | 说明 |
+|--------|------|------|
+| request_id | string | 请求ID |
+| hits | array | 命中的敏感词记录列表 |
+| hits[].start_time | string | 开始时间 |
+| hits[].end_time | string | 结束时间 |
+| hits[].text | string | 原始文本 |
+| hits[].keywords | array | 命中的关键词列表 |
+| hits[].keywords[].category | string | 分类名称 |
+| hits[].keywords[].keyword | string | 命中的关键词 |
+| usage | object | Token使用统计（secondary_check=true 时有值） |
+| usage.prompt_tokens | integer | 输入token数 |
+| usage.completion_tokens | integer | 输出token数 |
+| usage.total_tokens | integer | 总token数 |
 
 **响应示例**:
 ```json
@@ -738,9 +757,22 @@ POST /v1/blacklist/webhook/reload
         }
       ]
     }
-  ]
+  ],
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  }
 }
 ```
+
+**二次验证说明**:
+
+`secondary_check: true` 时，对每个关键词命中的片段调用 LLM 进行语义判断：
+- 取命中片段前后各2条 segment 作为上下文
+- LLM 判断该词在当前语境下是否真正构成敏感内容
+- 判定为误报的命中会从结果中过滤掉
+- 并发数受 `LLM_MAX_CONCURRENCY` 配置控制
 
 **可能的错误码**:
 
@@ -750,6 +782,7 @@ POST /v1/blacklist/webhook/reload
 | 400 | segments 数量不能超过 10000 | segments数量超限 |
 | 400 | segment[i] 文本不能为空 | 文本为空 |
 | 400 | segment[i] 文本长度超过限制 5000 | 文本过长 |
+| 503 | LLM 服务暂时不可用 | secondary_check=true 时熔断器开启或LLM异常 |
 
 ---
 

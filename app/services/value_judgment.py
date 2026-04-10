@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 
 from app.models.schemas import ValueJudgmentRequestObject
-from app.services.prompts import load_prompt
+from app.core.config import settings
 from app.utils.helpers import (
     build_part_lines, parse_json_relaxed, sum_two_usage, sanitize_text_segments_simple
 )
@@ -29,8 +29,6 @@ try:
 except Exception:
     log = logging.getLogger("app.services.usecases.value_judgment")
 
-# 文件名配置
-VALUE_JUDGMENT_PROMPT_FILE = "value_judgment.md"
 NORMAL_SUMMARY_TPL = "检测内容未出现思政异常、拜金主义、道德伦理异常、批判性思维异常及学术规范异常等价值观问题，整体价值导向正常。"
 _TIME_RE = re.compile(r"^\d+(\.\d+)?-\d+(\.\d+)?$")
 
@@ -406,11 +404,16 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
     
     # Stage 0: 数据预处理
     with StageTimer("Stage 0: 数据预处理"):
-        system_prompt = load_prompt(VALUE_JUDGMENT_PROMPT_FILE)
-        if not system_prompt:
-            log.error(f"❌ 提示词加载失败: {VALUE_JUDGMENT_PROMPT_FILE}")
-        else:
-            log.info(f"✓ 提示词已加载: {VALUE_JUDGMENT_PROMPT_FILE}")
+        prompt_path = settings.value_judgment_prompt_path
+        try:
+            system_prompt = prompt_path.read_text(encoding="utf-8")
+            if not system_prompt:
+                log.error(f"❌ 提示词加载失败: {prompt_path}")
+            else:
+                log.info(f"✓ 提示词已加载: {prompt_path}")
+        except Exception as e:
+            system_prompt = ""
+            log.error(f"❌ 提示词加载失败: {prompt_path}, {e}")
 
         new_textSegments = sanitize_text_segments_simple(req.textSegments)
 

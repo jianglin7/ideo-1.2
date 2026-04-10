@@ -1,6 +1,5 @@
 import logging
 import asyncio
-from pathlib import Path
 from app.models.schemas import StanceRule, StanceCheckResult
 from app.services import llm_client
 from app.core.config import settings
@@ -27,7 +26,7 @@ def _get_semaphore() -> asyncio.Semaphore:
 
 def _load_prompt() -> str:
     """加载立场研判提示词（每次读取，支持热更新）"""
-    path = Path(__file__).parent.parent.parent / "prompts" / "stance_check.md"
+    path = settings.stance_prompt_path
     if path.exists():
         return path.read_text(encoding="utf-8")
     else:

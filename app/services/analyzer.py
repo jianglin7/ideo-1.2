@@ -1,6 +1,5 @@
 import asyncio
 import logging
-from pathlib import Path
 from app.models.schemas import Slice, SliceAnalysis
 from app.services import lexicon_filter, llm_client
 from app.core.config import settings
@@ -19,7 +18,7 @@ def _get_semaphore() -> asyncio.Semaphore:
 
 def _load_ideology_prompt() -> str:
     """加载思政分析提示词"""
-    path = Path(__file__).parent.parent.parent / "prompts" / "ideology_analysis.md"
+    path = settings.prompt_path
     if path.exists():
         return path.read_text(encoding="utf-8")
     return "你是一个思政融入度分析助手，请分析以下课堂文本是否包含思政内容。"

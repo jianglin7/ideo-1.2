@@ -2,7 +2,6 @@ import json
 import logging
 import httpx
 import threading
-from pathlib import Path
 from app.models.schemas import BlacklistData, BlacklistCategory, ASRSegment, BlacklistHit
 from app.core.config import settings
 
@@ -13,7 +12,7 @@ _store_lock = threading.RLock()
 
 def _load_seed() -> BlacklistData:
     """从远端或本地加载黑名单"""
-    url = getattr(settings, 'blacklist_source_url', '')
+    url = settings.blacklist_source_url
     if url:
         try:
             resp = httpx.get(url, timeout=10.0)
@@ -23,7 +22,7 @@ def _load_seed() -> BlacklistData:
 
             # 持久化到本地
             try:
-                local_path = Path(__file__).parent.parent / "data" / "blacklist.json"
+                local_path = settings.blacklist_seed_path
                 local_path.parent.mkdir(parents=True, exist_ok=True)
                 local_path.write_text(
                     json.dumps(data.model_dump(), ensure_ascii=False, indent=2),
@@ -37,7 +36,7 @@ def _load_seed() -> BlacklistData:
         except Exception as e:
             logger.warning("黑名单远端加载失败（%s），降级读本地种子文件：%s", url, e)
 
-    path = Path(__file__).parent.parent / "data" / "blacklist.json"
+    path = settings.blacklist_seed_path
     if not path.exists():
         logger.warning("本地黑名单文件不存在：%s，黑名单为空", path)
         return BlacklistData()
@@ -97,7 +96,7 @@ def reload_from_source() -> BlacklistData:
     global _store
     try:
         # 尝试从远程加载
-        url = getattr(settings, 'blacklist_source_url', '')
+        url = settings.blacklist_source_url
         if url:
             resp = httpx.get(url, timeout=10.0)
             resp.raise_for_status()
@@ -108,7 +107,7 @@ def reload_from_source() -> BlacklistData:
                 _store = new_data
 
             # 持久化到本地
-            local_path = Path(__file__).parent.parent / "data" / "blacklist.json"
+            local_path = settings.blacklist_seed_path
             local_path.write_text(
                 json.dumps(new_data.model_dump(), ensure_ascii=False, indent=2),
                 encoding="utf-8"
@@ -132,7 +131,7 @@ def reload_from_source() -> BlacklistData:
 def _persist_to_local():
     """持久化当前黑名单到本地文件"""
     try:
-        local_path = Path(__file__).parent.parent / "data" / "blacklist.json"
+        local_path = settings.blacklist_seed_path
         local_path.parent.mkdir(parents=True, exist_ok=True)
         local_path.write_text(
             json.dumps(_store.model_dump(), ensure_ascii=False, indent=2),
