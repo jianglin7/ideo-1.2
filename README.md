@@ -69,6 +69,13 @@ ASR 转写 JSON
 pip install -r requirements.txt
 ```
 
+### 开发依赖（可选）
+
+```bash
+pip install -r requirements-test.txt
+pip install black ruff mypy
+```
+
 ### 配置环境变量
 
 编辑 `.env`：
@@ -97,6 +104,14 @@ curl http://localhost:8003/health
 # {"status":"ok"}
 ```
 
+### 代码质量检查（推荐）
+
+```bash
+black --check app tests
+ruff check app tests
+mypy app
+```
+
 ---
 
 ## 3. 项目结构
@@ -104,32 +119,42 @@ curl http://localhost:8003/health
 ```
 ideo/
 ├── app/
-│   ├── main.py                      # FastAPI 入口，注册 analysis、blacklist、stance、value_judgment、sensitive 路由
+│   ├── main.py                      # FastAPI 入口，注册各业务域路由
 │   ├── core/
-│   │   ├── config.py                # pydantic-settings 配置
-│   │   └── exceptions.py            # 自定义异常类
+│   │   ├── config.py                # 全局配置（pydantic-settings）
+│   │   ├── exceptions.py            # 统一异常定义
+│   │   └── logging.py               # 日志初始化
 │   ├── middleware/
 │   │   └── request_id.py            # 请求 ID 追踪中间件
 │   ├── models/
-│   │   └── schemas.py               # 所有 Pydantic 数据模型
-│   ├── api/v1/routes/
-│   │   ├── analysis.py              # 思政分析 + 词库管理
-│   │   ├── blacklist.py             # 黑名单检测 + 管理
-│   │   ├── sensitive.py             # 敏感词检测
-│   │   ├── stance.py                # 立场研判
-│   │   └── value_judgment.py        # 价值观判断
-│   ├── services/
-│   │   ├── slicer.py                # 贪婪累积切片
-│   │   ├── lexicon_filter.py        # 三级词库粗排 + 内存 CRUD
-│   │   ├── blacklist_filter.py      # 黑名单检测 + 内存 CRUD
-│   │   ├── sensitive_filter.py      # 敏感词检测（只读本地文件）
-│   │   ├── llm_client.py            # 通用 LLM 客户端（httpx 异步，支持 prompt caching）
-│   │   ├── analyzer.py              # 粗排→LLM精排，并发控制
-│   │   ├── stance_checker.py        # 立场研判 LLM 调用
-│   │   ├── value_judgment.py        # 价值观判断 LLM 调用
-│   │   ├── scorer.py                # 三维打分公式
-│   │   ├── metrics.py               # 服务调用指标收集
-│   │   └── circuit_breaker.py       # 熔断器
+│   │   └── schemas.py               # 对外请求/响应模型
+│   ├── modules/                     # 业务域模块（推荐新增代码放这里）
+│   │   ├── ideology/
+│   │   │   ├── router.py            # 思政分析路由
+│   │   │   ├── analyzer.py          # 思政分析编排
+│   │   │   ├── slicer.py            # 切片策略
+│   │   │   ├── scorer.py            # 打分逻辑
+│   │   │   └── repository.py        # 词库存取
+│   │   ├── blacklist/
+│   │   │   ├── router.py
+│   │   │   └── repository.py
+│   │   ├── sensitive/
+│   │   │   ├── router.py
+│   │   │   └── repository.py
+│   │   ├── stance/
+│   │   │   ├── router.py
+│   │   │   └── usecase.py
+│   │   └── value_judgment/
+│   │       ├── router.py
+│   │       └── pipeline.py
+│   ├── infra/
+│   │   └── llm/                     # LLM 基础设施层
+│   │       ├── client.py            # 通用 LLM 客户端
+│   │       ├── metrics.py           # 指标采集
+│   │       ├── circuit_breaker.py   # 熔断器
+│   │       └── executor.py          # 原始对话封装
+│   ├── api/v1/routes/               # 兼容层（历史 import 路径，转发到 modules）
+│   ├── services/                    # 兼容层（历史 import 路径，转发到 modules/infra）
 │   ├── utils/
 │   │   └── helpers.py               # 工具函数（时间窗口合并等）
 │   └── data/
@@ -138,13 +163,19 @@ ideo/
 │       └── sensitive.json           # 敏感词库种子数据
 ├── prompts/
 │   ├── ideology_analysis.md         # 思政分析提示词（热更新）
+│   ├── sensitive_secondary_check.md # 敏感词二次语义校验提示词（热更新）
 │   ├── stance_check.md              # 立场研判提示词（热更新）
 │   └── value_judgment.md            # 价值观判断提示词（热更新）
+├── ARCHITECTURE.md                  # 分层依赖约束与模块落点规范
+├── pyproject.toml                   # black/ruff/mypy 统一配置
 ├── logs/                            # 日志目录（自动创建）
 │   └── app.log                      # 应用日志（自动轮转）
 ├── .env                             # 环境变量（不提交 git）
-└── requirements.txt
+├── requirements.txt
+└── requirements-test.txt
 ```
+
+> 新功能默认放到 `app/modules/*` 和 `app/infra/*`；`app/api/v1/routes/*`、`app/services/*` 仅保留兼容，不再新增业务逻辑。
 
 ---
 
