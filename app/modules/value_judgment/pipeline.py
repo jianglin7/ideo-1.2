@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 from app.models.schemas import ValueJudgmentRequestObject
 from app.core.config import settings
-from app.utils.helpers import (
+from app.shared.helpers import (
     build_part_lines, parse_json_relaxed, sum_two_usage, sanitize_text_segments_simple
 )
 from app.infra.llm.executor import chat_raw

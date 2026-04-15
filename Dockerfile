@@ -2,17 +2,21 @@ FROM python:3.10-slim
 
 WORKDIR /app
 
-# 复制依赖文件
-COPY requirements.txt .
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
-# 安装依赖
-RUN pip install --no-cache-dir -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_INDEX_URL=https://pypi.org/simple
+
+# 复制依赖并安装
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt -i ${PIP_INDEX_URL}
 
 # 复制应用代码
-COPY . .
+COPY app ./app
 
-# 创建日志目录
-RUN mkdir -p logs
+# 创建非 root 运行用户
+RUN mkdir -p logs && useradd -m appuser && chown -R appuser:appuser /app
+USER appuser
 
 # 暴露端口
 EXPOSE 8003

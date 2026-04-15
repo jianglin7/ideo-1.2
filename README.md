@@ -119,7 +119,7 @@ ideo/
 │   │   ├── ideology/
 │   │   │   ├── router.py            # 思政分析路由
 │   │   │   ├── analyzer.py          # 思政分析编排
-│   │   │   ├── slicer.py            # 切片策略
+│   │   │   ├── slicer.py            # 兼容转发到共享切片层
 │   │   │   ├── scorer.py            # 打分逻辑
 │   │   │   └── repository.py        # 词库存取
 │   │   ├── blacklist/
@@ -140,13 +140,14 @@ ideo/
 │   │       ├── metrics.py           # 指标采集
 │   │       ├── circuit_breaker.py   # 熔断器
 │   │       └── executor.py          # 原始对话封装
-│   ├── utils/
-│   │   └── helpers.py               # 工具函数（时间窗口合并等）
+│   ├── shared/
+│   │   ├── slicing.py               # 跨域共享切片策略
+│   │   └── helpers.py               # 跨域共享工具函数
 │   └── data/
 │       ├── lexicon.json             # 词库种子数据
 │       ├── blacklist.json           # 黑名单种子数据
 │       └── sensitive.json           # 敏感词库种子数据
-├── prompts/
+├── app/prompts/
 │   ├── ideology_analysis.md         # 思政分析提示词（热更新）
 │   ├── sensitive_secondary_check.md # 敏感词二次语义校验提示词（热更新）
 │   ├── stance_check.md              # 立场研判提示词（热更新）
@@ -193,7 +194,7 @@ LLM_MODEL=qwen2.5-7b-instruct
 
 ## 5. 核心流程
 
-### 5.1 贪婪累积切片（slicer.py）
+### 5.1 贪婪累积切片（shared/slicing.py）
 
 将 ASR segments 按贪婪累积策略切片，而非滑动窗口。每个切片是不重叠的。
 
@@ -1122,10 +1123,10 @@ curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywor
 
 ## 12. LLM 提示词
 
-系统提示词位于 `prompts/` 目录，每次 LLM 调用时动态读取，**修改文件后无需重启服务即可生效**。
+系统提示词位于 `app/prompts/` 目录，每次 LLM 调用时动态读取，**修改文件后无需重启服务即可生效**。
 
-- `prompts/ideology_analysis.md` - 思政分析提示词
-- `prompts/stance_check.md` - 立场研判提示词
+- `app/prompts/ideology_analysis.md` - 思政分析提示词
+- `app/prompts/stance_check.md` - 立场研判提示词
 
 ### LLM 输入格式（思政分析）
 

@@ -1,25 +1,25 @@
-version: '3.8'
-
 services:
   ideology-api:
-    build: .
-    image: ideology-analysis_20260413:v1.0.3
-    container_name: ideology-analysis_20260413_v1.0.3
+    build:
+      context: .
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: ideology-analysis:latest
     ports:
       - "8003:8003"
     environment:
       - LLM_BASE_URL=${LLM_BASE_URL}
       - LLM_API_KEY=${LLM_API_KEY}
       - LLM_MODEL=${LLM_MODEL}
-      - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-300}
-      - CIRCUIT_BREAKER_FAILURE_THRESHOLD=${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-50}
+      - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-20}
+      - CIRCUIT_BREAKER_FAILURE_THRESHOLD=${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-10}
       - CIRCUIT_BREAKER_TIMEOUT_SECONDS=${CIRCUIT_BREAKER_TIMEOUT_SECONDS:-60}
     volumes:
       - ./logs:/app/logs
       - ./app/data:/app/app/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
       interval: 30s
       timeout: 10s
       retries: 3

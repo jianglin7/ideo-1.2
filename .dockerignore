@@ -15,6 +15,10 @@ logs/
 *.log
 .vscode
 .idea
-*.md
+README.md
+AGENTS.md
+ARCHITECTURE.md
+CLAUDE.md
+CODE_REVIEW.md
+DOCKER.md
 load_test/
-

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     @property
     def prompts_dir(self) -> Path:
-        return Path(__file__).parent.parent.parent / "prompts"
+        return Path(__file__).parent.parent / "prompts"
 
     @property
     def prompt_path(self) -> Path:

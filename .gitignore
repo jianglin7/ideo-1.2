@@ -1,6 +1,8 @@
 # Python
 __pycache__/
 *.py[cod]
+*.pyc
+*.pyo
 *$py.class
 *.so
 .Python
@@ -51,3 +53,8 @@ vendor/
 *.temp
 *.bak
 *.backup
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
