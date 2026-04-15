@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.models.schemas import SensitiveCheckRequest, SensitiveCheckResponse, BlacklistData
+from app.models.schemas import SensitiveCheckRequest, SensitiveCheckResponse, SensitiveData
 from app.services import sensitive_filter
 from app.services.metrics import track_service_call
 from app.services.llm_client import reset_usage, get_usage
@@ -12,14 +12,14 @@ MAX_SEGMENTS = 10000
 MAX_SEGMENT_TEXT_LENGTH = 5000
 
 
-@router.get("", response_model=BlacklistData)
-def get_sensitive() -> BlacklistData:
+@router.get("", response_model=SensitiveData)
+def get_sensitive() -> SensitiveData:
     """获取完整敏感词库"""
     return sensitive_filter.get_data()
 
 
-@router.post("/webhook/reload", response_model=BlacklistData)
-def webhook_reload() -> BlacklistData:
+@router.post("/webhook/reload", response_model=SensitiveData)
+def webhook_reload() -> SensitiveData:
     """重新加载敏感词库"""
     return sensitive_filter.reload_from_source()
 

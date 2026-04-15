@@ -255,6 +255,38 @@ class BlacklistCheckRequest(BaseModel):
     segments: list[ASRSegment] = Field(description="ASR 转录片段列表")
     window_seconds: int = Field(default=60, gt=0, description="切片窗口大小（秒）")
 
+class BlacklistCheckResponse(BaseModel):
+    """黑名单检测响应"""
+    request_id: str = Field(default="", description="请求ID")
+    hits: list[BlacklistHit] = Field(description="命中的黑名单记录")
+
+
+# ── 敏感词 ──────────────────────────────────────────────────────────────────
+
+class SensitiveCategory(BaseModel):
+    """敏感词分类"""
+    name: str
+    keywords: list[str] = Field(default_factory=list)
+
+
+class SensitiveData(BaseModel):
+    """敏感词数据"""
+    categories: list[SensitiveCategory] = Field(default_factory=list)
+
+
+class SensitiveKeyword(BaseModel):
+    """敏感词命中的关键词"""
+    category: str = Field(description="分类名称")
+    keyword: str = Field(description="命中的关键词")
+
+
+class SensitiveHit(BaseModel):
+    """敏感词命中记录"""
+    start_time: str = Field(description="开始时间")
+    end_time: str = Field(description="结束时间")
+    text: str = Field(description="原始文本内容")
+    keywords: list[SensitiveKeyword] = Field(description="命中的关键词列表")
+
 
 class SensitiveCheckRequest(BaseModel):
     """敏感词检测请求"""
@@ -265,11 +297,8 @@ class SensitiveCheckRequest(BaseModel):
 class SensitiveCheckResponse(BaseModel):
     """敏感词检测响应"""
     request_id: str = Field(default="", description="请求ID")
-    hits: list[BlacklistHit] = Field(description="命中的敏感词记录")
+    hits: list[SensitiveHit] = Field(description="命中的敏感词记录")
     usage: "UsageInfo" = Field(default_factory=lambda: UsageInfo())
 
 
-class BlacklistCheckResponse(BaseModel):
-    """黑名单检测响应"""
-    request_id: str = Field(default="", description="请求ID")
-    hits: list[BlacklistHit] = Field(description="命中的黑名单记录")
+

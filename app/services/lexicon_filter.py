@@ -87,15 +87,16 @@ def build_lexicon_context(max_keywords_per_level2: int = 3) -> str:
     """构建紧凑的词库分类摘要，注入提示词。
     策略：列出一级/二级分类名称 + 每个二级分类最多 max_keywords_per_level2 个示例关键词，避免全量放入。
     """
-    lines = []
-    for l1 in _store.categories:
-        parts = []
-        for l2 in l1.children:
-            sample = l2.keywords[:max_keywords_per_level2]
-            kw_str = "、".join(sample) + ("…" if len(l2.keywords) > max_keywords_per_level2 else "")
-            parts.append(f"{l2.name}（{kw_str}）" if kw_str else l2.name)
-        lines.append(f"▸ {l1.name}：{'、'.join(parts)}")
-    return "\n".join(lines) if lines else "（词库为空）"
+    with _store_lock:
+        lines = []
+        for l1 in _store.categories:
+            parts = []
+            for l2 in l1.children:
+                sample = l2.keywords[:max_keywords_per_level2]
+                kw_str = "、".join(sample) + ("…" if len(l2.keywords) > max_keywords_per_level2 else "")
+                parts.append(f"{l2.name}（{kw_str}）" if kw_str else l2.name)
+            lines.append(f"▸ {l1.name}：{'、'.join(parts)}")
+        return "\n".join(lines) if lines else "（词库为空）"
 
 
 def filter_slice(text: str) -> list[MatchedKeyword]:
@@ -213,18 +214,13 @@ def reload_from_source() -> LexiconData:
             resp.raise_for_status()
             new_data = LexiconData.model_validate(resp.json())
 
-            # 更新内存
+            # 更新内存并持久化（在锁内完成，保证一致性）
             with _store_lock:
                 _store = new_data
                 _lexicon_source = f"远程: {url}"
+                _persist_to_local()
 
-            # 持久化到本地
-            local_path = settings.lexicon_seed_path
-            local_path.write_text(
-                json.dumps(new_data.model_dump(), ensure_ascii=False, indent=2),
-                encoding="utf-8"
-            )
-            logger.info(f"词库已从远程加载并保存到本地: {local_path}")
+            logger.info(f"词库已从远程加载并保存到本地")
             return _store
         else:
             # 无远程 URL，从本地重新加载

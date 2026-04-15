@@ -550,6 +550,62 @@ curl -X DELETE \
 
 ---
 
+### 6.3 敏感词检测接口
+
+**所有敏感词接口路径前缀：** `/v1/sensitive`
+
+#### `POST /v1/sensitive/check`
+
+敏感词检测接口，按 **segment 原子粒度** 逐条检测，不进行 `window_seconds` 合并。
+
+**请求体：**
+
+```json
+{
+  "segments": [
+    {"start_time": 0.0, "end_time": 10.0, "text": "课堂内容..."},
+    {"start_time": 10.0, "end_time": 20.0, "text": "继续内容..."}
+  ],
+  "secondary_check": false
+}
+```
+
+- `secondary_check=false`：仅关键词匹配
+- `secondary_check=true`：命中后触发 LLM 二次语义验证（上下文取前后各 2 条 segment）
+
+**响应体示例：**
+
+```json
+{
+  "request_id": "abc-123",
+  "hits": [
+    {
+      "start_time": "0.0",
+      "end_time": "10.0",
+      "text": "片段文本内容",
+      "keywords": [
+        {"category": "分类名称", "keyword": "命中的关键词"}
+      ]
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  }
+}
+```
+
+#### `GET /v1/sensitive`
+
+获取完整敏感词库（来源：`app/data/sensitive.json`）。
+
+#### `POST /v1/sensitive/webhook/reload`
+
+从本地文件重新加载敏感词库。
+
+---
+
 ## 7. 打分算法
 
 ### 三维得分公式
@@ -795,15 +851,16 @@ curl -X DELETE http://localhost:8003/v1/blacklist/categories/政治敏感/keywor
 
 ## 10. 敏感词检测
 
-敏感词检测用于检测课堂内容中的敏感词汇，词库从本地文件加载，支持 webhook 触发更新。支持可选的 LLM 二次语义验证，结合上下文过滤误报。
+敏感词检测用于检测课堂内容中的敏感词汇，词库从本地文件加载，支持 webhook 触发更新。
 
 ### 与黑名单的区别
 
 | 对比项 | 黑名单 | 敏感词 |
 |--------|--------|--------|
+| 检测粒度 | 先按 `window_seconds` 合并切片再检测 | 按原始 segment 逐条检测（不合并） |
 | 词库来源 | 远端 URL 或本地文件 | 仅本地文件 |
 | 词库管理 | 支持 CRUD | 仅支持更新（webhook reload） |
-| LLM 二次验证 | 不支持 | 支持（secondary_check=true） |
+| LLM 二次验证 | 不支持 | 支持（`secondary_check=true`） |
 
 ### API 接口
 

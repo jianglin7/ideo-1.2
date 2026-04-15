@@ -1,6 +1,6 @@
 import time
 import threading
-from collections import defaultdict
+from collections import defaultdict, deque
 from typing import Dict
 from functools import wraps
 import asyncio
@@ -14,7 +14,7 @@ class Metrics:
         self.llm_calls_total = 0
         self.llm_calls_success = 0
         self.llm_calls_failed = 0
-        self.llm_latencies = []
+        self.llm_latencies: deque[float] = deque(maxlen=self.MAX_LATENCY_RECORDS)
         self.error_counts: Dict[str, int] = defaultdict(int)
 
         # 服务接口统计
@@ -23,7 +23,9 @@ class Metrics:
             "success": 0,
             "failed": 0
         })
-        self.service_latencies: Dict[str, list] = defaultdict(list)
+        self.service_latencies: Dict[str, deque] = defaultdict(
+            lambda: deque(maxlen=Metrics.MAX_LATENCY_RECORDS)
+        )
 
         self._lock = threading.Lock()
 
@@ -33,9 +35,6 @@ class Metrics:
             if success:
                 self.llm_calls_success += 1
                 self.llm_latencies.append(latency)
-                # 限制列表大小，防止内存无限增长
-                if len(self.llm_latencies) > self.MAX_LATENCY_RECORDS:
-                    self.llm_latencies.pop(0)
             else:
                 self.llm_calls_failed += 1
                 if error_type:
@@ -48,9 +47,6 @@ class Metrics:
             if success:
                 self.service_calls[service_name]["success"] += 1
                 self.service_latencies[service_name].append(latency)
-                # 限制列表大小，防止内存无限增长
-                if len(self.service_latencies[service_name]) > self.MAX_LATENCY_RECORDS:
-                    self.service_latencies[service_name].pop(0)
             else:
                 self.service_calls[service_name]["failed"] += 1
 

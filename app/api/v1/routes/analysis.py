@@ -19,7 +19,6 @@ MAX_WINDOW_SECONDS = 600  # 最大窗口时长（秒）
 
 
 def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
-    """合并重叠的思政时间窗口，返回实际覆盖的不重叠时长。"""
     intervals = sorted(
         [(float(s.start_time), float(s.end_time)) for s in results if s.has_ideology]
     )

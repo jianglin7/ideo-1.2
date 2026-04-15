@@ -13,18 +13,30 @@ logger = logging.getLogger(__name__)
 
 # 全局 HTTP 客户端，复用连接池
 _http_client: httpx.AsyncClient | None = None
+_client_lock: asyncio.Lock | None = None
 
 # 使用 ContextVar 实现请求级别的 usage 隔离
 _request_usage: ContextVar[dict] = ContextVar('request_usage', default=None)
 
 
-def _get_http_client() -> httpx.AsyncClient:
+def _get_client_lock() -> asyncio.Lock:
+    """延迟创建 asyncio.Lock（必须在事件循环内创建）"""
+    global _client_lock
+    if _client_lock is None:
+        _client_lock = asyncio.Lock()
+    return _client_lock
+
+
+async def _get_http_client() -> httpx.AsyncClient:
+    """双重检查锁定，防止并发协程创建多个客户端实例"""
     global _http_client
     if _http_client is None:
-        _http_client = httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=5.0),
-            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20)
-        )
+        async with _get_client_lock():
+            if _http_client is None:
+                _http_client = httpx.AsyncClient(
+                    timeout=httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=5.0),
+                    limits=httpx.Limits(max_connections=100, max_keepalive_connections=20)
+                )
     return _http_client
 
 
@@ -99,7 +111,7 @@ async def call_llm(
 
     for attempt in range(max_retries):
         try:
-            client = _get_http_client()
+            client = await _get_http_client()
             resp = await client.post(
                 f"{settings.llm_base_url}/chat/completions",
                 json=payload,

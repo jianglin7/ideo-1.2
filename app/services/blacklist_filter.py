@@ -102,17 +102,12 @@ def reload_from_source() -> BlacklistData:
             resp.raise_for_status()
             new_data = BlacklistData.model_validate(resp.json())
 
-            # 更新内存
+            # 更新内存并持久化（在锁内完成，保证一致性）
             with _store_lock:
                 _store = new_data
+                _persist_to_local()
 
-            # 持久化到本地
-            local_path = settings.blacklist_seed_path
-            local_path.write_text(
-                json.dumps(new_data.model_dump(), ensure_ascii=False, indent=2),
-                encoding="utf-8"
-            )
-            logger.info(f"黑名单已从远程加载并保存到本地: {local_path}")
+            logger.info(f"黑名单已从远程加载并保存到本地")
             return _store
         else:
             # 无远程 URL，从本地重新加载
