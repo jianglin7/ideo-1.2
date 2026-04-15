@@ -19,14 +19,10 @@
 4. `infra` 不依赖业务域 `modules/*`
 5. `core` 不依赖业务域 `modules/*`
 
-## 兼容层说明
+## 迁移状态
 
-为降低迁移风险，保留了历史路径兼容层：
-
-- `app/api/v1/routes/*`
-- `app/services/*`
-
-这些文件仅做转发，不应继续新增业务逻辑。新代码统一落在 `app/modules/*` 与 `app/infra/*`。
+历史兼容层（`app/api/v1/routes/*`、`app/services/*`）已移除。
+当前仅保留 `app/modules/*` 与 `app/infra/*` 作为业务与基础设施实现目录。
 
 ## 新功能落点规则
 

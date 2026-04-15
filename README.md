@@ -69,12 +69,6 @@ ASR 转写 JSON
 pip install -r requirements.txt
 ```
 
-### 开发依赖（可选）
-
-```bash
-pip install -r requirements-test.txt
-pip install black ruff mypy
-```
 
 ### 配置环境变量
 
@@ -104,13 +98,6 @@ curl http://localhost:8003/health
 # {"status":"ok"}
 ```
 
-### 代码质量检查（推荐）
-
-```bash
-black --check app tests
-ruff check app tests
-mypy app
-```
 
 ---
 
@@ -153,8 +140,6 @@ ideo/
 │   │       ├── metrics.py           # 指标采集
 │   │       ├── circuit_breaker.py   # 熔断器
 │   │       └── executor.py          # 原始对话封装
-│   ├── api/v1/routes/               # 兼容层（历史 import 路径，转发到 modules）
-│   ├── services/                    # 兼容层（历史 import 路径，转发到 modules/infra）
 │   ├── utils/
 │   │   └── helpers.py               # 工具函数（时间窗口合并等）
 │   └── data/
@@ -167,15 +152,12 @@ ideo/
 │   ├── stance_check.md              # 立场研判提示词（热更新）
 │   └── value_judgment.md            # 价值观判断提示词（热更新）
 ├── ARCHITECTURE.md                  # 分层依赖约束与模块落点规范
-├── pyproject.toml                   # black/ruff/mypy 统一配置
 ├── logs/                            # 日志目录（自动创建）
 │   └── app.log                      # 应用日志（自动轮转）
 ├── .env                             # 环境变量（不提交 git）
-├── requirements.txt
-└── requirements-test.txt
+└── requirements.txt
 ```
-
-> 新功能默认放到 `app/modules/*` 和 `app/infra/*`；`app/api/v1/routes/*`、`app/services/*` 仅保留兼容，不再新增业务逻辑。
+> 新功能统一放到 `app/modules/*` 和 `app/infra/*`。
 
 ---
 
