@@ -1,5 +1,8 @@
+import asyncio
 from fastapi import APIRouter
 
+from app.core.config import settings
+from app.core.exceptions import RequestTimeoutException
 from app.infra.llm.metrics import track_service_call
 from app.models.schemas import (
     ASRInput,
@@ -17,7 +20,11 @@ router = APIRouter(prefix="/v1/ideology-analysis", tags=["ideology-analysis"])
 @router.post("/run", response_model=AnalysisReport)
 @track_service_call("ideology_analysis")
 async def run_analysis(body: ASRInput) -> AnalysisReport:
-    return await usecase.run_analysis(body)
+    timeout = settings.ideology_timeout_seconds or settings.request_timeout_seconds
+    try:
+        return await asyncio.wait_for(usecase.run_analysis(body), timeout=timeout)
+    except asyncio.TimeoutError:
+        raise RequestTimeoutException("思政分析请求超时，请减少输入数据量或稍后重试")
 
 
 @router.get("/metrics")

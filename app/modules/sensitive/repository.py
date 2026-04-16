@@ -1,47 +1,69 @@
-import json
 import logging
 import asyncio
 import threading
 from app.core.config import settings
 from app.models.schemas import SensitiveData, SensitiveHit
+from app.shared.repository_io import fetch_remote_model, load_local_model, persist_model_to_local
 
 logger = logging.getLogger(__name__)
 
-_PROMPT_PATH = settings.sensitive_prompt_path
 _FALLBACK_PROMPT = "你是内容安全审核专家。判断文本中的敏感词是否真正敏感。返回 JSON: {\"is_sensitive\": true/false, \"reason\": \"说明\"}"
 
 _llm_semaphore: asyncio.Semaphore | None = None
+_semaphore_limit: int | None = None
 
 def _get_semaphore() -> asyncio.Semaphore:
-    global _llm_semaphore
-    if _llm_semaphore is None:
-        from app.core.config import settings
-        _llm_semaphore = asyncio.Semaphore(settings.llm_max_concurrency)
+    global _llm_semaphore, _semaphore_limit
+    current_limit = settings.llm_max_concurrency
+    if _llm_semaphore is None or _semaphore_limit != current_limit:
+        _llm_semaphore = asyncio.Semaphore(current_limit)
+        _semaphore_limit = current_limit
     return _llm_semaphore
 
 def _get_system_prompt() -> str:
     """每次调用从文件读取，支持热更新"""
     try:
-        return _PROMPT_PATH.read_text(encoding="utf-8")
+        return settings.sensitive_prompt_path.read_text(encoding="utf-8")
     except Exception as e:
         logger.error("敏感词提示词加载失败: %s", e)
         return _FALLBACK_PROMPT
 
 _store_lock = threading.RLock()
-_LOCAL_PATH = settings.sensitive_seed_path
 
 
 def _load_seed() -> SensitiveData:
-    if not _LOCAL_PATH.exists():
-        logger.warning("本地敏感词文件不存在：%s，敏感词库为空", _LOCAL_PATH)
-        return SensitiveData()
-    try:
-        data = SensitiveData.model_validate(json.loads(_LOCAL_PATH.read_text(encoding="utf-8")))
-        logger.info("敏感词库从本地加载：%s，共 %d 个分类", _LOCAL_PATH, len(data.categories))
-        return data
-    except Exception as e:
-        logger.error("敏感词库加载失败：%s，敏感词库为空", e)
-        return SensitiveData()
+    url = settings.sensitive_source_url
+    if url:
+        try:
+            data = fetch_remote_model(
+                url=url,
+                model_validate=SensitiveData.model_validate,
+                entity_name="敏感词库",
+                logger=logger,
+                count_getter=lambda x: len(x.categories),
+                count_label="个分类",
+            )
+            persist_model_to_local(
+                data=data,
+                local_path=settings.sensitive_seed_path,
+                entity_name="敏感词库",
+                logger=logger,
+                success_verb="保存",
+            )
+            return data
+        except Exception as e:
+            logger.warning("敏感词库远端加载失败（%s），降级读本地种子文件：%s", url, e)
+
+    data, _ = load_local_model(
+        local_path=settings.sensitive_seed_path,
+        model_validate=SensitiveData.model_validate,
+        empty_factory=SensitiveData,
+        entity_name="敏感词库",
+        logger=logger,
+        count_getter=lambda x: len(x.categories),
+        count_label="个分类",
+    )
+    return data
 
 
 _store: SensitiveData = _load_seed()
@@ -104,11 +126,11 @@ async def filter_slices_with_secondary_check(segments: list) -> list[SensitiveHi
         end = min(len(text_list), seg_idx + 3)
         return text_list[start:end]
 
-    # 分批处理，每批最多 20 个，避免一次性创建过多协程
-    BATCH_SIZE = 20
+    # 分批处理，避免一次性创建过多协程
+    batch_size = max(1, settings.sensitive_secondary_batch_size)
     filtered_hits = []
-    for i in range(0, len(hits), BATCH_SIZE):
-        batch = hits[i:i + BATCH_SIZE]
+    for i in range(0, len(hits), batch_size):
+        batch = hits[i:i + batch_size]
         tasks = [_llm_verify_hit(hit, get_context(hit.text)) for hit in batch]
         results = await asyncio.gather(*tasks)
         filtered_hits.extend(h for h in results if h is not None)
@@ -150,3 +172,10 @@ def reload_from_source() -> SensitiveData:
     with _store_lock:
         _store = new_data
     return _store
+
+
+def reset_runtime_state() -> None:
+    """重置运行时缓存，使热重载后的配置立即生效。"""
+    global _llm_semaphore, _semaphore_limit
+    _llm_semaphore = None
+    _semaphore_limit = None

@@ -1,5 +1,8 @@
+import asyncio
 from fastapi import APIRouter
 
+from app.core.config import settings
+from app.core.exceptions import RequestTimeoutException
 from app.infra.llm.metrics import track_service_call
 from app.models.schemas import SensitiveCheckRequest, SensitiveCheckResponse, SensitiveData
 from app.modules.sensitive import usecase
@@ -20,4 +23,8 @@ def webhook_reload() -> SensitiveData:
 @router.post("/check", response_model=SensitiveCheckResponse)
 @track_service_call("sensitive_check")
 async def check_sensitive(body: SensitiveCheckRequest) -> SensitiveCheckResponse:
-    return await usecase.check_sensitive(body)
+    timeout = settings.sensitive_timeout_seconds or settings.request_timeout_seconds
+    try:
+        return await asyncio.wait_for(usecase.check_sensitive(body), timeout=timeout)
+    except asyncio.TimeoutError:
+        raise RequestTimeoutException("敏感词检测请求超时，请减少输入数据量或稍后重试")

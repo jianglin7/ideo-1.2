@@ -1,9 +1,9 @@
-import json
 import logging
-import httpx
 import threading
-from app.models.schemas import BlacklistData, BlacklistCategory, ASRSegment, BlacklistHit
+
 from app.core.config import settings
+from app.models.schemas import BlacklistCategory, BlacklistData, BlacklistHit
+from app.shared.repository_io import fetch_remote_model, load_local_model, persist_model_to_local
 
 logger = logging.getLogger(__name__)
 
@@ -15,44 +15,35 @@ def _load_seed() -> BlacklistData:
     url = settings.blacklist_source_url
     if url:
         try:
-            resp = httpx.get(url, timeout=10.0)
-            resp.raise_for_status()
-            data = BlacklistData.model_validate(resp.json())
-            logger.info("黑名单从远端加载成功：%s，共 %d 个实体库", url, len(data.categories))
-
-            # 持久化到本地
-            try:
-                local_path = settings.blacklist_seed_path
-                local_path.parent.mkdir(parents=True, exist_ok=True)
-                local_path.write_text(
-                    json.dumps(data.model_dump(), ensure_ascii=False, indent=2),
-                    encoding="utf-8"
-                )
-                logger.info(f"黑名单已保存到本地: {local_path}")
-            except Exception as e:
-                logger.warning(f"黑名单保存到本地失败: {e}")
-
+            data = fetch_remote_model(
+                url=url,
+                model_validate=BlacklistData.model_validate,
+                entity_name="黑名单",
+                logger=logger,
+                count_getter=lambda x: len(x.categories),
+                count_label="个实体库",
+            )
+            persist_model_to_local(
+                data=data,
+                local_path=settings.blacklist_seed_path,
+                entity_name="黑名单",
+                logger=logger,
+                success_verb="保存",
+            )
             return data
         except Exception as e:
             logger.warning("黑名单远端加载失败（%s），降级读本地种子文件：%s", url, e)
 
-    path = settings.blacklist_seed_path
-    if not path.exists():
-        logger.warning("本地黑名单文件不存在：%s，黑名单为空", path)
-        return BlacklistData()
-
-    try:
-        content = path.read_text(encoding="utf-8")
-        json_data = json.loads(content)
-        data = BlacklistData.model_validate(json_data)
-        logger.info("黑名单从本地种子文件加载：%s，共 %d 个实体库", path, len(data.categories))
-        return data
-    except json.JSONDecodeError as e:
-        logger.error("黑名单 JSON 格式错误：%s (行 %d, 列 %d)，黑名单为空", e.msg, e.lineno, e.colno)
-        return BlacklistData()
-    except Exception as e:
-        logger.error("黑名单加载失败：%s，黑名单为空", e)
-        return BlacklistData()
+    data, _ = load_local_model(
+        local_path=settings.blacklist_seed_path,
+        model_validate=BlacklistData.model_validate,
+        empty_factory=BlacklistData,
+        entity_name="黑名单",
+        logger=logger,
+        count_getter=lambda x: len(x.categories),
+        count_label="个实体库",
+    )
+    return data
 
 
 _store: BlacklistData = _load_seed()
@@ -98,20 +89,33 @@ def reload_from_source() -> BlacklistData:
         # 尝试从远程加载
         url = settings.blacklist_source_url
         if url:
-            resp = httpx.get(url, timeout=10.0)
-            resp.raise_for_status()
-            new_data = BlacklistData.model_validate(resp.json())
+            new_data = fetch_remote_model(
+                url=url,
+                model_validate=BlacklistData.model_validate,
+                entity_name="黑名单",
+                logger=logger,
+                count_getter=lambda x: len(x.categories),
+                count_label="个实体库",
+            )
 
             # 更新内存并持久化（在锁内完成，保证一致性）
             with _store_lock:
                 _store = new_data
                 _persist_to_local()
 
-            logger.info(f"黑名单已从远程加载并保存到本地")
+            logger.info("黑名单已从远程加载并保存到本地")
             return _store
         else:
             # 无远程 URL，从本地重新加载
-            new_data = _load_seed()
+            new_data, _ = load_local_model(
+                local_path=settings.blacklist_seed_path,
+                model_validate=BlacklistData.model_validate,
+                empty_factory=BlacklistData,
+                entity_name="黑名单",
+                logger=logger,
+                count_getter=lambda x: len(x.categories),
+                count_label="个实体库",
+            )
             with _store_lock:
                 _store = new_data
             return _store
@@ -123,18 +127,15 @@ def reload_from_source() -> BlacklistData:
 
 # ── CRUD 管理接口（自动持久化到本地文件）──────────────────────────────────────────────────────────
 
-def _persist_to_local():
+def _persist_to_local() -> None:
     """持久化当前黑名单到本地文件"""
-    try:
-        local_path = settings.blacklist_seed_path
-        local_path.parent.mkdir(parents=True, exist_ok=True)
-        local_path.write_text(
-            json.dumps(_store.model_dump(), ensure_ascii=False, indent=2),
-            encoding="utf-8"
-        )
-        logger.info(f"黑名单已持久化到本地: {local_path}")
-    except Exception as e:
-        logger.error(f"黑名单持久化失败: {e}")
+    persist_model_to_local(
+        data=_store,
+        local_path=settings.blacklist_seed_path,
+        entity_name="黑名单",
+        logger=logger,
+        success_verb="持久化",
+    )
 
 
 def add_category(name: str) -> BlacklistData:

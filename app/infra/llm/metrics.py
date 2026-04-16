@@ -1,20 +1,20 @@
 import time
 import threading
 from collections import defaultdict, deque
-from typing import Dict
+from typing import Any, Callable, Dict
 from functools import wraps
 import asyncio
+from app.core.config import settings
 
 
 class Metrics:
-    MAX_LATENCY_RECORDS = 10000  # 最多保留 10000 条延迟记录
-
-    def __init__(self):
+    def __init__(self, max_latency_records: int):
+        self.max_latency_records = max_latency_records
         # LLM 调用统计
         self.llm_calls_total = 0
         self.llm_calls_success = 0
         self.llm_calls_failed = 0
-        self.llm_latencies: deque[float] = deque(maxlen=self.MAX_LATENCY_RECORDS)
+        self.llm_latencies: deque[float] = deque(maxlen=self.max_latency_records)
         self.error_counts: Dict[str, int] = defaultdict(int)
 
         # 服务接口统计
@@ -24,10 +24,25 @@ class Metrics:
             "failed": 0
         })
         self.service_latencies: Dict[str, deque] = defaultdict(
-            lambda: deque(maxlen=Metrics.MAX_LATENCY_RECORDS)
+            lambda: deque(maxlen=self.max_latency_records)
         )
 
         self._lock = threading.Lock()
+
+    def reconfigure(self, max_latency_records: int):
+        """动态更新延迟记录上限，保留最近数据。"""
+        with self._lock:
+            if max_latency_records <= 0 or max_latency_records == self.max_latency_records:
+                return
+            self.max_latency_records = max_latency_records
+            self.llm_latencies = deque(self.llm_latencies, maxlen=self.max_latency_records)
+            self.service_latencies = defaultdict(
+                lambda: deque(maxlen=self.max_latency_records),
+                {
+                    name: deque(latencies, maxlen=self.max_latency_records)
+                    for name, latencies in self.service_latencies.items()
+                },
+            )
 
     def record_llm_call(self, success: bool, latency: float, error_type: str = ""):
         with self._lock:
@@ -102,10 +117,10 @@ class Metrics:
             }
 
 
-metrics = Metrics()
+metrics = Metrics(settings.metrics_max_records)
 
 
-def track_service_call(service_name: str):
+def track_service_call(service_name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """装饰器: 自动记录服务调用统计"""
     def decorator(func):
         @wraps(func)

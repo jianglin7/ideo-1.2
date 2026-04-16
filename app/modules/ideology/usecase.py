@@ -1,5 +1,10 @@
-from app.core.config import reload_settings
-from app.core.exceptions import BadRequestException, NotFoundException, ServiceUnavailableException
+from app.core.config import reload_settings, settings
+from app.core.exceptions import (
+    BadRequestException,
+    CircuitBreakerOpenException,
+    NotFoundException,
+    ServiceUnavailableException,
+)
 from app.infra.llm import client as llm_client
 from app.infra.llm.circuit_breaker import circuit_breaker
 from app.infra.llm.metrics import metrics
@@ -15,6 +20,7 @@ from app.models.schemas import (
     SliceAnalysis,
 )
 from app.modules.ideology import analyzer, repository as lexicon_filter, scorer
+from app.modules.sensitive import repository as sensitive_filter
 from app.shared import slicing
 
 MAX_SEGMENTS = 10000
@@ -71,7 +77,7 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
             raise BadRequestException(f"segment[{i}] 时间格式错误，必须为数字")
 
     if circuit_breaker.is_open:
-        raise ServiceUnavailableException("LLM 服务暂时不可用，请稍后重试")
+        raise CircuitBreakerOpenException("LLM 服务暂时不可用，请稍后重试")
 
     cfg = body.scoring or ScoringConfig()
     slices = slicing.slice_segments(body.segments, body.window_seconds)
@@ -107,6 +113,9 @@ def get_circuit_breaker_status() -> dict:
 def reload_config() -> dict:
     try:
         reload_settings()
+        metrics.reconfigure(settings.metrics_max_records)
+        analyzer.reset_runtime_state()
+        sensitive_filter.reset_runtime_state()
         return {"status": "ok", "message": "配置已重新加载"}
     except Exception as e:
         raise ServiceUnavailableException(f"配置重载失败: {str(e)}")

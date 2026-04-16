@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from app.core.exceptions import ServiceUnavailableException
 from app.models.schemas import Slice, SliceAnalysis
 from app.modules.ideology import repository as lexicon_filter
 from app.infra.llm import client as llm_client
@@ -8,13 +9,23 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 _semaphore: asyncio.Semaphore | None = None
+_semaphore_limit: int | None = None
 
 
 def _get_semaphore() -> asyncio.Semaphore:
-    global _semaphore
-    if _semaphore is None:
-        _semaphore = asyncio.Semaphore(settings.llm_max_concurrency)
+    global _semaphore, _semaphore_limit
+    current_limit = settings.llm_max_concurrency
+    if _semaphore is None or _semaphore_limit != current_limit:
+        _semaphore = asyncio.Semaphore(current_limit)
+        _semaphore_limit = current_limit
     return _semaphore
+
+
+def reset_runtime_state() -> None:
+    """重置运行时缓存，使热重载后的配置立即生效。"""
+    global _semaphore, _semaphore_limit
+    _semaphore = None
+    _semaphore_limit = None
 
 
 def _load_ideology_prompt() -> str:
@@ -58,8 +69,8 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
                 system_prompt=system_prompt,
                 context=matched_context
             )
-    except Exception as e:
-        logger.error(f"LLM 调用失败，切片降级处理: {e}")
+    except ServiceUnavailableException as e:
+        logger.warning(f"LLM 暂时不可用，切片降级处理: {e.message}")
         return SliceAnalysis(
             start_time=str(sl.start_time),
             end_time=str(sl.end_time),
@@ -68,9 +79,15 @@ async def _analyze_slice(sl: Slice) -> SliceAnalysis:
             dimensions=[],
             naturalness="低",
             summary="",
-            evidence=f"LLM 调用失败: {str(e)}",
+            evidence=f"LLM 暂时不可用: {e.message}",
             highlights=[],
         )
+    except ValueError as e:
+        logger.error(f"LLM 调用参数错误: {e}")
+        raise
+    except Exception:
+        logger.exception("LLM 调用出现未知错误")
+        raise
 
     # 验证返回结果类型
     if not isinstance(result, dict):

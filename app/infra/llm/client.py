@@ -7,12 +7,13 @@ from contextvars import ContextVar
 from app.core.config import settings
 from app.infra.llm.metrics import metrics
 from app.infra.llm.circuit_breaker import circuit_breaker
-from app.core.exceptions import ServiceUnavailableException
+from app.core.exceptions import CircuitBreakerOpenException, ServiceUnavailableException
 
 logger = logging.getLogger(__name__)
 
 # 全局 HTTP 客户端，复用连接池
 _http_client: httpx.AsyncClient | None = None
+_http_client_config_key: tuple | None = None
 _client_lock: asyncio.Lock | None = None
 
 # 使用 ContextVar 实现请求级别的 usage 隔离
@@ -29,23 +30,45 @@ def _get_client_lock() -> asyncio.Lock:
 
 async def _get_http_client() -> httpx.AsyncClient:
     """双重检查锁定，防止并发协程创建多个客户端实例"""
-    global _http_client
-    if _http_client is None:
+    global _http_client, _http_client_config_key
+    config_key = (
+        settings.llm_http_connect_timeout_seconds,
+        settings.llm_http_read_timeout_seconds,
+        settings.llm_http_write_timeout_seconds,
+        settings.llm_http_pool_timeout_seconds,
+        settings.llm_http_max_connections,
+        settings.llm_http_max_keepalive_connections,
+    )
+    if _http_client is None or _http_client_config_key != config_key:
         async with _get_client_lock():
-            if _http_client is None:
+            if _http_client is None or _http_client_config_key != config_key:
+                old_client = _http_client
                 _http_client = httpx.AsyncClient(
-                    timeout=httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=5.0),
-                    limits=httpx.Limits(max_connections=100, max_keepalive_connections=20)
+                    timeout=httpx.Timeout(
+                        connect=settings.llm_http_connect_timeout_seconds,
+                        read=settings.llm_http_read_timeout_seconds,
+                        write=settings.llm_http_write_timeout_seconds,
+                        pool=settings.llm_http_pool_timeout_seconds,
+                    ),
+                    limits=httpx.Limits(
+                        max_connections=settings.llm_http_max_connections,
+                        max_keepalive_connections=settings.llm_http_max_keepalive_connections,
+                    ),
                 )
+                _http_client_config_key = config_key
+                if old_client is not None:
+                    await old_client.aclose()
     return _http_client
 
 
-async def close_http_client():
+async def close_http_client() -> None:
     """关闭 HTTP 客户端，释放连接资源"""
-    global _http_client
-    if _http_client is not None:
-        await _http_client.aclose()
-        _http_client = None
+    global _http_client, _http_client_config_key
+    async with _get_client_lock():
+        if _http_client is not None:
+            await _http_client.aclose()
+            _http_client = None
+            _http_client_config_key = None
 
 
 async def call_llm(
@@ -78,7 +101,7 @@ async def call_llm(
     if not circuit_breaker.can_attempt():
         logger.warning("熔断器开启，跳过 LLM 调用")
         metrics.record_llm_call(success=False, latency=0, error_type="circuit_open")
-        raise ServiceUnavailableException("LLM 服务熔断中，请稍后重试")
+        raise CircuitBreakerOpenException("LLM 服务熔断中，请稍后重试")
 
     # 构建最终的 user message
     if context:
@@ -102,11 +125,12 @@ async def call_llm(
         payload["enable_prompt_caching"] = True
 
     headers = {
-        "Authorization": f"Bearer {settings.llm_api_key}",
+        "Authorization": f"Bearer {settings.llm_api_key.get_secret_value()}",
         "Content-Type": "application/json",
     }
 
-    max_retries = 3
+    max_retries = max(1, settings.llm_max_retries)
+    retry_base = settings.llm_retry_base_seconds
     start_time = time.time()
 
     for attempt in range(max_retries):
@@ -173,7 +197,7 @@ async def call_llm(
             circuit_breaker.record_failure()
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="timeout")
             if attempt < max_retries - 1:
-                await asyncio.sleep(2 ** attempt)
+                await asyncio.sleep(retry_base * (2 ** attempt))
             else:
                 raise ServiceUnavailableException("LLM 服务超时")
         except httpx.HTTPStatusError as e:
@@ -182,7 +206,7 @@ async def call_llm(
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type=f"http_{e.response.status_code}")
             # 5xx 错误重试，4xx 错误直接失败
             if e.response.status_code >= 500 and attempt < max_retries - 1:
-                await asyncio.sleep(2 ** attempt)
+                await asyncio.sleep(retry_base * (2 ** attempt))
             else:
                 raise ServiceUnavailableException(f"LLM API 错误: {e.response.status_code}")
         except json.JSONDecodeError as e:
@@ -190,7 +214,7 @@ async def call_llm(
             circuit_breaker.record_failure()
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="json_decode_error")
             if attempt < max_retries - 1:
-                await asyncio.sleep(2 ** attempt)
+                await asyncio.sleep(retry_base * (2 ** attempt))
             else:
                 raise ServiceUnavailableException(f"LLM 响应 JSON 格式错误")
         except (KeyError, ValueError) as e:
@@ -198,7 +222,7 @@ async def call_llm(
             circuit_breaker.record_failure()
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="parse_error")
             if attempt < max_retries - 1:
-                await asyncio.sleep(2 ** attempt)
+                await asyncio.sleep(retry_base * (2 ** attempt))
             else:
                 raise ServiceUnavailableException(f"LLM 响应格式错误: {e}")
         except httpx.RequestError as e:
@@ -206,7 +230,7 @@ async def call_llm(
             circuit_breaker.record_failure()
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="network_error")
             if attempt < max_retries - 1:
-                await asyncio.sleep(2 ** attempt)
+                await asyncio.sleep(retry_base * (2 ** attempt))
             else:
                 raise ServiceUnavailableException(f"LLM 网络错误: {e}")
         except Exception as e:
@@ -214,13 +238,13 @@ async def call_llm(
             circuit_breaker.record_failure()
             metrics.record_llm_call(success=False, latency=time.time() - start_time, error_type="unknown")
             if attempt < max_retries - 1:
-                await asyncio.sleep(2 ** attempt)
+                await asyncio.sleep(retry_base * (2 ** attempt))
             else:
                 raise ServiceUnavailableException(f"LLM 服务异常: {e}")
 
 
 
-def reset_usage():
+def reset_usage() -> None:
     """重置当前请求的 usage 计数器"""
     _request_usage.set({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
 
@@ -233,7 +257,7 @@ def get_usage() -> dict:
     return usage.copy()
 
 
-async def _add_usage(usage: dict):
+async def _add_usage(usage: dict) -> None:
     """累加当前请求的 usage"""
     current = _request_usage.get()
     if current is None:

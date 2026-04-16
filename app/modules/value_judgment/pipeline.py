@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import difflib
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterator, List, Tuple
 import time
 from contextlib import contextmanager
 
@@ -15,7 +15,7 @@ from app.shared.helpers import (
 from app.infra.llm.executor import chat_raw
 
 @contextmanager
-def StageTimer(stage_name: str):
+def StageTimer(stage_name: str) -> Iterator[None]:
     """用于统计代码块执行时间的上下文管理器（静默模式）"""
     try:
         yield
@@ -173,7 +173,7 @@ def fix_result_time_and_content(verified_items: List[Dict[str, Any]], all_segmen
     return corrected_results
 
 
-def split_into_6_parts(lst):
+def split_into_6_parts(lst: List[Any]) -> List[List[Any]]:
     """6等分逻辑"""
     n = len(lst)
     k, m = divmod(n, 6)
@@ -322,9 +322,9 @@ async def _batch_review_all(candidates: List[Dict[str, Any]]) -> Tuple[List[Dict
     verified_results = []
     total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-    BATCH_SIZE = 15
-    for i in range(0, len(batch_inputs), BATCH_SIZE):
-        chunk = batch_inputs[i:i + BATCH_SIZE]
+    batch_size = max(1, settings.value_judgment_review_batch_size)
+    for i in range(0, len(batch_inputs), batch_size):
+        chunk = batch_inputs[i:i + batch_size]
         
         try:
             review_content, usage = await chat_raw(
@@ -444,10 +444,10 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
         total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         initial_results = []
 
-        # 批量执行,每批最多50个任务
-        BATCH_SIZE = 50
-        for i in range(0, len(initial_tasks), BATCH_SIZE):
-            batch = initial_tasks[i:i + BATCH_SIZE]
+        # 批量执行，分批控制并发任务数
+        batch_size = max(1, settings.value_judgment_initial_batch_size)
+        for i in range(0, len(initial_tasks), batch_size):
+            batch = initial_tasks[i:i + batch_size]
             batch_results = await asyncio.gather(*batch)
             initial_results.extend(batch_results)
 

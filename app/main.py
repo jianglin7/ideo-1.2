@@ -2,6 +2,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from contextlib import asynccontextmanager
+from typing import AsyncIterator
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
 from app.modules.ideology import router as ideology_router
@@ -43,7 +44,7 @@ scheduler = BackgroundScheduler()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 启动时：启动定时任务
     scheduler.add_job(
         lexicon_filter.reload_from_source,

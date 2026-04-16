@@ -1,11 +1,9 @@
-import json
 import logging
-import httpx
 import threading
 from typing import NamedTuple
-from pathlib import Path
 from app.models.schemas import LexiconData, LexiconLevel1, LexiconLevel2
 from app.core.config import settings
+from app.shared.repository_io import fetch_remote_model, load_local_model, persist_model_to_local
 
 logger = logging.getLogger(__name__)
 
@@ -20,49 +18,37 @@ def _load_seed() -> LexiconData:
     url = settings.lexicon_source_url
     if url:
         try:
-            resp = httpx.get(url, timeout=10.0)
-            resp.raise_for_status()
-            data = LexiconData.model_validate(resp.json())
+            data = fetch_remote_model(
+                url=url,
+                model_validate=LexiconData.model_validate,
+                entity_name="词库",
+                logger=logger,
+                count_getter=lambda x: len(x.categories),
+                count_label="个一级分类",
+            )
             _lexicon_source = f"远程: {url}"
-            logger.info("词库从远端加载成功：%s，共 %d 个一级分类", url, len(data.categories))
-
-            # 持久化到本地
-            try:
-                local_path = settings.lexicon_seed_path
-                local_path.parent.mkdir(parents=True, exist_ok=True)
-                local_path.write_text(
-                    json.dumps(data.model_dump(), ensure_ascii=False, indent=2),
-                    encoding="utf-8"
-                )
-                logger.info(f"词库已保存到本地: {local_path}")
-            except Exception as e:
-                logger.warning(f"词库保存到本地失败: {e}")
-
+            persist_model_to_local(
+                data=data,
+                local_path=settings.lexicon_seed_path,
+                entity_name="词库",
+                logger=logger,
+                success_verb="保存",
+            )
             return data
         except Exception as e:
             logger.warning("词库远端加载失败（%s: %s），降级读本地种子文件", url, e)
 
-    path: Path = settings.lexicon_seed_path
-    if not path.exists():
-        _lexicon_source = "空"
-        logger.warning("本地种子文件不存在：%s，词库为空", path)
-        return LexiconData()
-
-    try:
-        content = path.read_text(encoding="utf-8")
-        json_data = json.loads(content)
-        data = LexiconData.model_validate(json_data)
-        _lexicon_source = f"本地: {path}"
-        logger.info("词库从本地种子文件加载：%s，共 %d 个一级分类", path, len(data.categories))
-        return data
-    except json.JSONDecodeError as e:
-        _lexicon_source = "空"
-        logger.error("词库 JSON 格式错误：%s (行 %d, 列 %d)，词库为空", e.msg, e.lineno, e.colno)
-        return LexiconData()
-    except Exception as e:
-        _lexicon_source = "空"
-        logger.error("词库加载失败：%s，词库为空", e)
-        return LexiconData()
+    data, source = load_local_model(
+        local_path=settings.lexicon_seed_path,
+        model_validate=LexiconData.model_validate,
+        empty_factory=LexiconData,
+        entity_name="词库",
+        logger=logger,
+        count_getter=lambda x: len(x.categories),
+        count_label="个一级分类",
+    )
+    _lexicon_source = source
+    return data
 
 
 _store: LexiconData = _load_seed()
@@ -110,18 +96,15 @@ def filter_slice(text: str) -> list[MatchedKeyword]:
 
 # ── CRUD（操作内存，自动持久化到本地文件）──────────────────────────────────────
 
-def _persist_to_local():
+def _persist_to_local() -> None:
     """持久化当前词库到本地文件"""
-    try:
-        local_path = settings.lexicon_seed_path
-        local_path.parent.mkdir(parents=True, exist_ok=True)
-        local_path.write_text(
-            json.dumps(_store.model_dump(), ensure_ascii=False, indent=2),
-            encoding="utf-8"
-        )
-        logger.info(f"词库已持久化到本地: {local_path}")
-    except Exception as e:
-        logger.error(f"词库持久化失败: {e}")
+    persist_model_to_local(
+        data=_store,
+        local_path=settings.lexicon_seed_path,
+        entity_name="词库",
+        logger=logger,
+        success_verb="持久化",
+    )
 
 
 def get_data() -> LexiconData:
@@ -210,9 +193,14 @@ def reload_from_source() -> LexiconData:
         # 尝试从远程加载
         url = settings.lexicon_source_url
         if url:
-            resp = httpx.get(url, timeout=10.0)
-            resp.raise_for_status()
-            new_data = LexiconData.model_validate(resp.json())
+            new_data = fetch_remote_model(
+                url=url,
+                model_validate=LexiconData.model_validate,
+                entity_name="词库",
+                logger=logger,
+                count_getter=lambda x: len(x.categories),
+                count_label="个一级分类",
+            )
 
             # 更新内存并持久化（在锁内完成，保证一致性）
             with _store_lock:
@@ -224,9 +212,18 @@ def reload_from_source() -> LexiconData:
             return _store
         else:
             # 无远程 URL，从本地重新加载
-            new_data = _load_seed()
+            new_data, source = load_local_model(
+                local_path=settings.lexicon_seed_path,
+                model_validate=LexiconData.model_validate,
+                empty_factory=LexiconData,
+                entity_name="词库",
+                logger=logger,
+                count_getter=lambda x: len(x.categories),
+                count_label="个一级分类",
+            )
             with _store_lock:
                 _store = new_data
+                _lexicon_source = source
             return _store
     except Exception as e:
         logger.error(f"词库刷新失败: {e}")
