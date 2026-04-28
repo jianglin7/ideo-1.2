@@ -32,12 +32,12 @@ async def _get_http_client() -> httpx.AsyncClient:
     """双重检查锁定，防止并发协程创建多个客户端实例"""
     global _http_client, _http_client_config_key
     config_key = (
-        settings.llm_http_connect_timeout_seconds,
-        settings.llm_http_read_timeout_seconds,
-        settings.llm_http_write_timeout_seconds,
-        settings.llm_http_pool_timeout_seconds,
-        settings.llm_http_max_connections,
-        settings.llm_http_max_keepalive_connections,
+        settings.llm_http_client.connect_timeout_seconds,
+        settings.llm_http_client.read_timeout_seconds,
+        settings.llm_http_client.write_timeout_seconds,
+        settings.llm_http_client.pool_timeout_seconds,
+        settings.llm_http_client.max_connections,
+        settings.llm_http_client.max_keepalive_connections,
     )
     if _http_client is None or _http_client_config_key != config_key:
         async with _get_client_lock():
@@ -45,14 +45,14 @@ async def _get_http_client() -> httpx.AsyncClient:
                 old_client = _http_client
                 _http_client = httpx.AsyncClient(
                     timeout=httpx.Timeout(
-                        connect=settings.llm_http_connect_timeout_seconds,
-                        read=settings.llm_http_read_timeout_seconds,
-                        write=settings.llm_http_write_timeout_seconds,
-                        pool=settings.llm_http_pool_timeout_seconds,
+                        connect=settings.llm_http_client.connect_timeout_seconds,
+                        read=settings.llm_http_client.read_timeout_seconds,
+                        write=settings.llm_http_client.write_timeout_seconds,
+                        pool=settings.llm_http_client.pool_timeout_seconds,
                     ),
                     limits=httpx.Limits(
-                        max_connections=settings.llm_http_max_connections,
-                        max_keepalive_connections=settings.llm_http_max_keepalive_connections,
+                        max_connections=settings.llm_http_client.max_connections,
+                        max_keepalive_connections=settings.llm_http_client.max_keepalive_connections,
                     ),
                 )
                 _http_client_config_key = config_key
@@ -129,8 +129,8 @@ async def call_llm(
         "Content-Type": "application/json",
     }
 
-    max_retries = max(1, settings.llm_max_retries)
-    retry_base = settings.llm_retry_base_seconds
+    max_retries = max(1, settings.llm_retry.max_retries)
+    retry_base = settings.llm_retry.retry_base_seconds
     start_time = time.time()
 
     for attempt in range(max_retries):

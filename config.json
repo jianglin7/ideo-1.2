@@ -1,0 +1,36 @@
+{
+  "business_limits": {
+    "max_segments": 10000,
+    "max_window_seconds": 600,
+    "max_segment_text_length_short": 5000,
+    "max_segment_text_length_long": 10000
+  },
+  "timeouts": {
+    "request_timeout_seconds": 300,
+    "ideology_timeout_seconds": 300,
+    "stance_timeout_seconds": 180,
+    "value_judgment_timeout_seconds": 240,
+    "sensitive_timeout_seconds": 180
+  },
+  "circuit_breaker": {
+    "failure_threshold": 10,
+    "timeout_seconds": 60
+  },
+  "llm_retry": {
+    "max_retries": 3,
+    "retry_base_seconds": 1
+  },
+  "llm_http_client": {
+    "connect_timeout_seconds": 10,
+    "read_timeout_seconds": 60,
+    "write_timeout_seconds": 10,
+    "pool_timeout_seconds": 15,
+    "max_connections": 300,
+    "max_keepalive_connections": 60
+  },
+  "batch": {
+    "sensitive_secondary_batch_size": 20,
+    "value_judgment_review_batch_size": 15,
+    "value_judgment_initial_batch_size": 50
+  }
+}

@@ -5,11 +5,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
-from app.modules.ideology import router as ideology_router
-from app.modules.blacklist import router as blacklist_router
-from app.modules.stance import router as stance_router
-from app.modules.value_judgment import router as value_judgment_router
-from app.modules.sensitive import router as sensitive_router
+from app.api.v1 import router as v1_router
 from app.modules.ideology import repository as lexicon_filter
 from app.modules.blacklist import repository as blacklist_filter
 from app.modules.sensitive import repository as sensitive_filter
@@ -104,11 +100,7 @@ app.add_middleware(RequestIDMiddleware)
 # app.state.limiter = limiter
 # app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-app.include_router(ideology_router.router)
-app.include_router(blacklist_router.router)
-app.include_router(stance_router.router)
-app.include_router(value_judgment_router.router)
-app.include_router(sensitive_router.router)
+app.include_router(v1_router.router)
 
 
 @app.get("/health")

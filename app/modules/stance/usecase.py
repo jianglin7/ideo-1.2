@@ -23,9 +23,6 @@ SENSITIVITY_HINTS = {
     "低灵敏度": "采用低灵敏度模式，仅拦截极端确凿的违规内容，避免误报。",
 }
 
-MAX_SEGMENTS = 10000
-MAX_TEXT_LENGTH = 10000
-
 
 def _get_semaphore() -> asyncio.Semaphore:
     global _semaphore
@@ -109,15 +106,17 @@ async def run_stance_check(body: StanceCheckRequest) -> StanceCheckResponse:
 
     if not body.segments:
         raise BadRequestException("segments 不能为空")
-    if len(body.segments) > MAX_SEGMENTS:
-        raise BadRequestException(f"segments 数量不能超过 {MAX_SEGMENTS}")
+    if len(body.segments) > settings.business_limits.max_segments:
+        raise BadRequestException(f"segments 数量不能超过 {settings.business_limits.max_segments}")
 
     tasks = []
     for i, seg in enumerate(body.segments):
         if not seg.text.strip():
             raise BadRequestException(f"segment[{i}] 文本不能为空")
-        if len(seg.text) > MAX_TEXT_LENGTH:
-            raise BadRequestException(f"segment[{i}] 文本长度不能超过 {MAX_TEXT_LENGTH} 字符")
+        if len(seg.text) > settings.business_limits.max_segment_text_length_long:
+            raise BadRequestException(
+                f"segment[{i}] 文本长度不能超过 {settings.business_limits.max_segment_text_length_long} 字符"
+            )
         if not seg.rule.name.strip():
             raise BadRequestException(f"segment[{i}] 规则名称不能为空")
         if not seg.rule.definition.strip():

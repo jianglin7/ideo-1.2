@@ -7,7 +7,7 @@ from app.infra.llm.metrics import track_service_call
 from app.models.schemas import SensitiveCheckRequest, SensitiveCheckResponse, SensitiveData
 from app.modules.sensitive import usecase
 
-router = APIRouter(prefix="/v1/sensitive", tags=["sensitive"])
+router = APIRouter(prefix="/sensitive", tags=["sensitive"])
 
 
 @router.get("", response_model=SensitiveData)
@@ -23,7 +23,7 @@ def webhook_reload() -> SensitiveData:
 @router.post("/check", response_model=SensitiveCheckResponse)
 @track_service_call("sensitive_check")
 async def check_sensitive(body: SensitiveCheckRequest) -> SensitiveCheckResponse:
-    timeout = settings.sensitive_timeout_seconds or settings.request_timeout_seconds
+    timeout = settings.timeouts.sensitive_timeout_seconds or settings.timeouts.request_timeout_seconds
     try:
         return await asyncio.wait_for(usecase.check_sensitive(body), timeout=timeout)
     except asyncio.TimeoutError:

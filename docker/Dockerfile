@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt -i ${PIP_INDEX_URL}
 
 # 复制应用代码
 COPY app ./app
+COPY config.json ./config.json
 
 # 创建非 root 运行用户
 RUN mkdir -p logs && useradd -m appuser && chown -R appuser:appuser /app

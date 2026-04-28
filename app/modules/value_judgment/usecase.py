@@ -5,10 +5,6 @@ from app.middleware.request_id import get_request_id
 from app.models.schemas import TextSegment, ValueJudgmentRequest, ValueJudgmentRequestObject, ValueJudgmentResponse
 from app.modules.value_judgment.pipeline import run_value_judgment_pipeline
 
-MAX_SEGMENTS = 10000
-MAX_TEXT_LENGTH = 10000
-MAX_WINDOW_SECONDS = 600
-
 
 async def run_value_judgment_check(body: ValueJudgmentRequest) -> ValueJudgmentResponse:
     llm_client.reset_usage()
@@ -16,16 +12,18 @@ async def run_value_judgment_check(body: ValueJudgmentRequest) -> ValueJudgmentR
 
     if not body.segments:
         raise BadRequestException("segments 不能为空")
-    if len(body.segments) > MAX_SEGMENTS:
-        raise BadRequestException(f"segments 数量不能超过 {MAX_SEGMENTS}")
-    if body.window_seconds > MAX_WINDOW_SECONDS:
-        raise BadRequestException(f"window_seconds 不能超过 {MAX_WINDOW_SECONDS}")
+    if len(body.segments) > settings.business_limits.max_segments:
+        raise BadRequestException(f"segments 数量不能超过 {settings.business_limits.max_segments}")
+    if body.window_seconds > settings.business_limits.max_window_seconds:
+        raise BadRequestException(f"window_seconds 不能超过 {settings.business_limits.max_window_seconds}")
 
     for i, seg in enumerate(body.segments):
         if not seg.text.strip():
             raise BadRequestException(f"segment[{i}] 文本不能为空")
-        if len(seg.text) > MAX_TEXT_LENGTH:
-            raise BadRequestException(f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {MAX_TEXT_LENGTH}")
+        if len(seg.text) > settings.business_limits.max_segment_text_length_long:
+            raise BadRequestException(
+                f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {settings.business_limits.max_segment_text_length_long}"
+            )
         try:
             start = float(seg.start_time)
             end = float(seg.end_time)

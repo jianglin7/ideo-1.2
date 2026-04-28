@@ -322,7 +322,7 @@ async def _batch_review_all(candidates: List[Dict[str, Any]]) -> Tuple[List[Dict
     verified_results = []
     total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-    batch_size = max(1, settings.value_judgment_review_batch_size)
+    batch_size = max(1, settings.batch.value_judgment_review_batch_size)
     for i in range(0, len(batch_inputs), batch_size):
         chunk = batch_inputs[i:i + batch_size]
         
@@ -445,7 +445,7 @@ async def run_value_judgment_pipeline(req: ValueJudgmentRequestObject) -> Tuple[
         initial_results = []
 
         # 批量执行，分批控制并发任务数
-        batch_size = max(1, settings.value_judgment_initial_batch_size)
+        batch_size = max(1, settings.batch.value_judgment_initial_batch_size)
         for i in range(0, len(initial_tasks), batch_size):
             batch = initial_tasks[i:i + batch_size]
             batch_results = await asyncio.gather(*batch)

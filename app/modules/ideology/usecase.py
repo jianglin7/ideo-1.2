@@ -23,10 +23,6 @@ from app.modules.ideology import analyzer, repository as lexicon_filter, scorer
 from app.modules.sensitive import repository as sensitive_filter
 from app.shared import slicing
 
-MAX_SEGMENTS = 10000
-MAX_SEGMENT_TEXT_LENGTH = 5000
-MAX_WINDOW_SECONDS = 600
-
 
 def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
     intervals = sorted(
@@ -52,19 +48,19 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
 
     if not body.segments:
         raise BadRequestException("segments 不能为空")
-    if len(body.segments) > MAX_SEGMENTS:
-        raise BadRequestException(f"segments 数量不能超过 {MAX_SEGMENTS}")
+    if len(body.segments) > settings.business_limits.max_segments:
+        raise BadRequestException(f"segments 数量不能超过 {settings.business_limits.max_segments}")
     if body.window_seconds <= 0:
         raise BadRequestException("window_seconds 必须大于 0")
-    if body.window_seconds > MAX_WINDOW_SECONDS:
-        raise BadRequestException(f"window_seconds 不能超过 {MAX_WINDOW_SECONDS}")
+    if body.window_seconds > settings.business_limits.max_window_seconds:
+        raise BadRequestException(f"window_seconds 不能超过 {settings.business_limits.max_window_seconds}")
 
     for i, seg in enumerate(body.segments):
         if not seg.text or not seg.text.strip():
             raise BadRequestException(f"segment[{i}] 文本不能为空")
-        if len(seg.text) > MAX_SEGMENT_TEXT_LENGTH:
+        if len(seg.text) > settings.business_limits.max_segment_text_length_short:
             raise BadRequestException(
-                f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {MAX_SEGMENT_TEXT_LENGTH}"
+                f"segment[{i}] 文本长度 {len(seg.text)} 超过限制 {settings.business_limits.max_segment_text_length_short}"
             )
         try:
             start = float(seg.start_time)

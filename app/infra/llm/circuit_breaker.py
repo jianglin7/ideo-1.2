@@ -35,7 +35,7 @@ class CircuitBreaker:
             if self._state == self.STATE_HALF_OPEN:
                 # 半开探测失败，重新打开
                 self._state = self.STATE_OPEN
-            elif self.failure_count >= settings.circuit_breaker_failure_threshold:
+            elif self.failure_count >= settings.circuit_breaker.failure_threshold:
                 self._state = self.STATE_OPEN
 
     def can_attempt(self) -> bool:
@@ -45,7 +45,7 @@ class CircuitBreaker:
 
             if self._state == self.STATE_OPEN:
                 # 超时后转为半开，只放行一个探测请求
-                if time.time() - self.last_failure_time > settings.circuit_breaker_timeout_seconds:
+                if time.time() - self.last_failure_time > settings.circuit_breaker.timeout_seconds:
                     self._state = self.STATE_HALF_OPEN
                     return True
                 return False

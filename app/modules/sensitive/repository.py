@@ -127,7 +127,7 @@ async def filter_slices_with_secondary_check(segments: list) -> list[SensitiveHi
         return text_list[start:end]
 
     # 分批处理，避免一次性创建过多协程
-    batch_size = max(1, settings.sensitive_secondary_batch_size)
+    batch_size = max(1, settings.batch.sensitive_secondary_batch_size)
     filtered_hits = []
     for i in range(0, len(hits), batch_size):
         batch = hits[i:i + batch_size]

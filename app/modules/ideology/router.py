@@ -14,13 +14,13 @@ from app.models.schemas import (
 )
 from app.modules.ideology import usecase
 
-router = APIRouter(prefix="/v1/ideology-analysis", tags=["ideology-analysis"])
+router = APIRouter(prefix="/ideology-analysis", tags=["ideology-analysis"])
 
 
 @router.post("/run", response_model=AnalysisReport)
 @track_service_call("ideology_analysis")
 async def run_analysis(body: ASRInput) -> AnalysisReport:
-    timeout = settings.ideology_timeout_seconds or settings.request_timeout_seconds
+    timeout = settings.timeouts.ideology_timeout_seconds or settings.timeouts.request_timeout_seconds
     try:
         return await asyncio.wait_for(usecase.run_analysis(body), timeout=timeout)
     except asyncio.TimeoutError:

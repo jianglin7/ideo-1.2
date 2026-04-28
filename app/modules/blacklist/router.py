@@ -4,7 +4,7 @@ from app.infra.llm.metrics import track_service_call
 from app.models.schemas import BlacklistCheckRequest, BlacklistCheckResponse, BlacklistData, KeywordsModifyRequest
 from app.modules.blacklist import usecase
 
-router = APIRouter(prefix="/v1/blacklist", tags=["blacklist"])
+router = APIRouter(prefix="/blacklist", tags=["blacklist"])
 
 
 @router.get("", response_model=BlacklistData)

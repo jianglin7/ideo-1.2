@@ -1,46 +1,102 @@
 from pathlib import Path
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, SecretStr
+from pydantic_settings import BaseSettings, JsonConfigSettingsSource, SettingsConfigDict
+
+APP_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = APP_DIR.parent
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+class BusinessLimitsConfig(BaseModel):
+    max_segments: int = 10000
+    max_window_seconds: int = 600
+    max_segment_text_length_short: int = 5000
+    max_segment_text_length_long: int = 10000
 
-    llm_base_url: str = ""
-    llm_api_key: SecretStr = SecretStr("")
-    llm_model: str = ""
-    llm_max_concurrency: int = 20
-    llm_max_retries: int = 3
-    llm_retry_base_seconds: float = 1.0
-    llm_http_connect_timeout_seconds: float = 10.0
-    llm_http_read_timeout_seconds: float = 60.0
-    llm_http_write_timeout_seconds: float = 10.0
-    llm_http_pool_timeout_seconds: float = 5.0
-    llm_http_max_connections: int = 100
-    llm_http_max_keepalive_connections: int = 20
+
+class TimeoutsConfig(BaseModel):
     request_timeout_seconds: float = 300.0
     ideology_timeout_seconds: float = 300.0
     stance_timeout_seconds: float = 300.0
     value_judgment_timeout_seconds: float = 300.0
     sensitive_timeout_seconds: float = 300.0
+
+
+class CircuitBreakerConfig(BaseModel):
+    failure_threshold: int = 10
+    timeout_seconds: int = 60
+
+
+class LLMRetryConfig(BaseModel):
+    max_retries: int = 3
+    retry_base_seconds: float = 1.0
+
+
+class LLMHttpClientConfig(BaseModel):
+    connect_timeout_seconds: float = 10.0
+    read_timeout_seconds: float = 60.0
+    write_timeout_seconds: float = 10.0
+    pool_timeout_seconds: float = 5.0
+    max_connections: int = 100
+    max_keepalive_connections: int = 20
+
+
+class BatchConfig(BaseModel):
     sensitive_secondary_batch_size: int = 20
     value_judgment_review_batch_size: int = 15
     value_judgment_initial_batch_size: int = 50
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        json_file=ROOT_DIR / "config.json",
+        json_file_encoding="utf-8",
+        env_nested_delimiter="__",
+        extra="ignore",
+    )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls,
+        init_settings,
+        env_settings,
+        dotenv_settings,
+        file_secret_settings,
+    ):
+        # 优先级：初始化参数 > 环境变量 > .env > config.json > secrets
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            JsonConfigSettingsSource(settings_cls),
+            file_secret_settings,
+        )
+
+    llm_base_url: str = ""
+    llm_api_key: SecretStr = SecretStr("")
+    llm_model: str = ""
+    llm_max_concurrency: int = 20
     metrics_max_records: int = 10000
+
+    # 低频业务配置（默认来自代码，也可由 config.json 覆盖）
+    business_limits: BusinessLimitsConfig = BusinessLimitsConfig()
+    timeouts: TimeoutsConfig = TimeoutsConfig()
+    circuit_breaker: CircuitBreakerConfig = CircuitBreakerConfig()
+    llm_retry: LLMRetryConfig = LLMRetryConfig()
+    llm_http_client: LLMHttpClientConfig = LLMHttpClientConfig()
+    batch: BatchConfig = BatchConfig()
 
     window_seconds: int = 120
     step_seconds: int = 60
-
-    # 熔断配置
-    circuit_breaker_failure_threshold: int = 10
-    circuit_breaker_timeout_seconds: int = 60
 
     # 留空则启动时降级读本地种子文件
     lexicon_source_url: str = ""
     blacklist_source_url: str = ""
     sensitive_source_url: str = ""
 
-    data_dir: Path = Path(__file__).parent.parent / "data"
+    data_dir: Path = APP_DIR / "data"
 
     @property
     def lexicon_seed_path(self) -> Path:
@@ -48,7 +104,7 @@ class Settings(BaseSettings):
 
     @property
     def prompts_dir(self) -> Path:
-        return Path(__file__).parent.parent / "prompts"
+        return APP_DIR / "prompts"
 
     @property
     def prompt_path(self) -> Path:
