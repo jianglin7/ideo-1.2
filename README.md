@@ -7,6 +7,7 @@
 - 敏感词检测（可选 LLM 二次语义校验）
 - 立场检测（按片段 1:1 自定义规则）
 - 价值判断检测
+- 风控研判（黑名单实体库 AND 命中 + 三种研判方式：规则直判 / LLM 立场 / LLM 上下文）
 
 ## 1. 当前代码状态
 
@@ -185,6 +186,7 @@ config.json
 - `timeouts.stance_timeout_seconds`（默认 `300.0`）
 - `timeouts.value_judgment_timeout_seconds`（默认 `300.0`）
 - `timeouts.sensitive_timeout_seconds`（默认 `300.0`）
+- `timeouts.risk_control_timeout_seconds`（默认 `300.0`）
 
 ### 5.4 批处理与指标
 
@@ -200,6 +202,8 @@ config.json
 - `LEXICON_SOURCE_URL`
 - `BLACKLIST_SOURCE_URL`
 - `SENSITIVE_SOURCE_URL`
+- `RISK_RULES_SOURCE_URL`（风控规则库远端，留空则只用本地 `app/data/risk_rules.json`）
+- `risk_control_context_window_segments`（默认 `3`，`llm_context` 模式上下文取前后各 N 段切片）
 
 ### 5.6 业务输入上限（`config.json` -> `business_limits`）
 
@@ -253,6 +257,18 @@ config.json
 ### 6.6 价值判断模块（`/v1/value-judgment`）
 
 - `POST /v1/value-judgment/check`
+
+### 6.7 风控研判模块（`/v2/risk-control`）
+
+- `POST /v2/risk-control/check` 风控研判检测（命中实体库 AND + 三种研判方式）
+- `GET /v2/risk-control/rules` 列表（支持 `enabled` / `risk_level` 过滤）
+- `POST /v2/risk-control/rules` 新建规则
+- `GET /v2/risk-control/rules/{rule_id}` 详情
+- `PUT /v2/risk-control/rules/{rule_id}` 编辑（字段可选）
+- `DELETE /v2/risk-control/rules/{rule_id}` 删除
+- `POST /v2/risk-control/rules/{rule_id}/enable` 启用
+- `POST /v2/risk-control/rules/{rule_id}/disable` 停用
+- `POST /v2/risk-control/webhook/reload` 从远程/本地刷新规则库
 
 ## 7. 关键请求示例
 
@@ -340,6 +356,27 @@ curl -X POST 'http://localhost:8003/v1/value-judgment/check' \
   }'
 ```
 
+### 7.6 风控研判
+
+```bash
+curl -X POST 'http://localhost:8003/v2/risk-control/check' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "segments": [
+      {"start_time": 0,   "end_time": 60,  "text": "示例文本一"},
+      {"start_time": 60,  "end_time": 120, "text": "示例文本二"}
+    ],
+    "window_seconds": 60
+  }'
+```
+
+返回字段重点：
+
+- `hits[].rule_name` / `risk_level` / `judgment_mode`
+- `hits[].hit_categories` / `hit_keywords`（命中的实体库及关键词）
+- `hits[].is_violation` / `confidence` / `evidence`（研判结论）
+- `usage` / `request_id`
+
 ## 8. 输入限制与默认值
 
 ### 8.1 思政分析 `POST /v1/ideology-analysis/run`
@@ -373,6 +410,13 @@ curl -X POST 'http://localhost:8003/v1/value-judgment/check' \
 - 单条 `segment.text` 最长 `10000`
 - `window_seconds` 默认 `60`，最大 `600`
 
+### 8.6 风控研判 `POST /v2/risk-control/check`
+
+- `segments` 不能为空，最多 `10000`
+- 单条 `segment.text` 最长 `5000`
+- `window_seconds` 默认 `60`，最大 `600`
+- AND 命中范围：仅同一切片内 `set(rule.category_names) ⊆ hit_categories` 全命中才触发研判
+
 ## 9. 数据源与持久化规则
 
 ### 9.1 词库（Lexicon）
@@ -392,6 +436,13 @@ curl -X POST 'http://localhost:8003/v1/value-judgment/check' \
 - 启动时优先读取 `SENSITIVE_SOURCE_URL`，失败则降级本地 `app/data/sensitive.json`
 - `POST /v1/sensitive/webhook/reload` 可重载
 - 当前未提供敏感词 CRUD 接口
+
+### 9.4 风控规则库（Risk Rules）
+
+- 启动时优先读取 `RISK_RULES_SOURCE_URL`，失败则降级本地 `app/data/risk_rules.json`
+- 远程加载成功后会保存到本地 seed 文件
+- CRUD（新建 / 编辑 / 删除 / 启停）会立即持久化到本地文件，无需重启
+- `POST /v2/risk-control/webhook/reload` 可手动重载；每天 02:00 自动重载
 
 ## 10. 可观测性与错误码
 
@@ -437,6 +488,7 @@ curl -X POST 'http://localhost:8003/v1/value-judgment/check' \
   - `app/prompts/stance_check.md`
   - `app/prompts/value_judgment.md`
   - `app/prompts/sensitive_secondary_check.md`
+  - `app/prompts/risk_context_check.md`
 
 ### 11.2 配置热重载
 

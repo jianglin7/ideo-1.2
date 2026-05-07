@@ -5,10 +5,11 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
-from app.api.v1 import router as v1_router
+from app.api.v2 import router as v2_router
 from app.modules.ideology import repository as lexicon_filter
 from app.modules.blacklist import repository as blacklist_filter
 from app.modules.sensitive import repository as sensitive_filter
+from app.modules.risk_control import repository as risk_rule_filter
 from app.infra.llm import client as llm_client
 
 # 配置日志轮转
@@ -63,8 +64,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         minute=0,
         id="sensitive_daily_reload"
     )
+    scheduler.add_job(
+        risk_rule_filter.reload_from_source,
+        trigger="cron",
+        hour=2,
+        minute=0,
+        id="risk_rules_daily_reload"
+    )
     scheduler.start()
-    logging.info("定时任务已启动：每天 02:00 自动刷新词库和黑名单")
+    logging.info("定时任务已启动：每天 02:00 自动刷新词库、黑名单、敏感词库、风控规则库")
 
     try:
         yield
@@ -100,7 +108,7 @@ app.add_middleware(RequestIDMiddleware)
 # app.state.limiter = limiter
 # app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-app.include_router(v1_router.router)
+app.include_router(v2_router.router)
 
 
 @app.get("/health")
@@ -108,6 +116,8 @@ def health() -> dict:
     from app.infra.llm.circuit_breaker import circuit_breaker
     from app.modules.ideology import repository as lexicon_filter
     from app.modules.blacklist import repository as blacklist_filter
+    from app.modules.sensitive import repository as sensitive_filter
+    from app.modules.risk_control import repository as risk_rule_filter
 
     return {
         "status": "ok",
@@ -122,5 +132,13 @@ def health() -> dict:
         "blacklist": {
             "loaded": len(blacklist_filter.get_data().categories) > 0,
             "categories_count": len(blacklist_filter.get_data().categories)
+        },
+        "sensitive": {
+            "loaded": len(sensitive_filter.get_data().categories) > 0,
+            "categories_count": len(sensitive_filter.get_data().categories)
+        },
+        "risk_rules": {
+            "loaded": len(risk_rule_filter.get_data().rules) > 0,
+            "rules_count": len(risk_rule_filter.get_data().rules)
         }
     }

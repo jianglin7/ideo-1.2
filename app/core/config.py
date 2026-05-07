@@ -19,6 +19,7 @@ class TimeoutsConfig(BaseModel):
     stance_timeout_seconds: float = 300.0
     value_judgment_timeout_seconds: float = 300.0
     sensitive_timeout_seconds: float = 300.0
+    risk_control_timeout_seconds: float = 300.0
 
 
 class CircuitBreakerConfig(BaseModel):
@@ -95,8 +96,12 @@ class Settings(BaseSettings):
     lexicon_source_url: str = ""
     blacklist_source_url: str = ""
     sensitive_source_url: str = ""
+    risk_rules_source_url: str = ""
 
     data_dir: Path = APP_DIR / "data"
+
+    # 风控研判：llm_context 模式上下文窗口（前后各 N 段切片）
+    risk_control_context_window_segments: int = 3
 
     @property
     def lexicon_seed_path(self) -> Path:
@@ -130,12 +135,19 @@ class Settings(BaseSettings):
     def value_judgment_prompt_path(self) -> Path:
         return self.prompts_dir / "value_judgment.md"
 
+    @property
+    def risk_rules_seed_path(self) -> Path:
+        return self.data_dir / "risk_rules.json"
+
+    @property
+    def risk_context_check_prompt_path(self) -> Path:
+        return self.prompts_dir / "risk_context_check.md"
+
 settings = Settings()
 
 
 def reload_settings() -> None:
     """重新加载配置"""
     new_settings = Settings()
-    # 原地更新，确保 `from app.core.config import settings` 的旧引用也能看到新值
     for field_name in Settings.model_fields:
         setattr(settings, field_name, getattr(new_settings, field_name))
