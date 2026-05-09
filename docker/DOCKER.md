@@ -8,7 +8,7 @@
 export APP_VERSION=v1.0.0
 export BUILD_TIME=$(date +%Y%m%d%H%M%S)
 export IMAGE_TAG=${APP_VERSION}-${BUILD_TIME}
-export IMAGE_NAME=ideology-analysis:${IMAGE_TAG}
+export IMAGE_NAME=ideology-eval:${IMAGE_TAG}
 export CONTAINER_NAME=ideology-api-${IMAGE_TAG}
 ```
 
@@ -70,7 +70,7 @@ docker exec -it ${CONTAINER_NAME} bash
 
 `docker/docker-compose.yml` 已配置：
 
-- image: `ideology-analysis:${APP_VERSION}-${BUILD_TIME}`
+- image: `ideology-eval:${APP_VERSION}-${BUILD_TIME}`
 - container_name: `ideology-api-${APP_VERSION}-${BUILD_TIME}`
 
 ### 启动服务

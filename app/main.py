@@ -6,10 +6,10 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 from apscheduler.schedulers.background import BackgroundScheduler
 from app.api.v2 import router as v2_router
-from app.modules.ideology import repository as lexicon_filter
+from app.modules.ideology_eval import repository as lexicon_filter
 from app.modules.blacklist import repository as blacklist_filter
 from app.modules.sensitive import repository as sensitive_filter
-from app.modules.risk_control import repository as risk_rule_filter
+from app.modules.ideology_redline import repository as redline_rule_filter
 from app.infra.llm import client as llm_client
 
 # 配置日志轮转
@@ -65,14 +65,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         id="sensitive_daily_reload"
     )
     scheduler.add_job(
-        risk_rule_filter.reload_from_source,
+        redline_rule_filter.reload_from_source,
         trigger="cron",
         hour=2,
         minute=0,
-        id="risk_rules_daily_reload"
+        id="ideology_redline_rules_daily_reload"
     )
     scheduler.start()
-    logging.info("定时任务已启动：每天 02:00 自动刷新词库、黑名单、敏感词库、风控规则库")
+    logging.info("定时任务已启动：每天 02:00 自动刷新词库、黑名单、敏感词库、思政红线规则库")
 
     try:
         yield
@@ -114,10 +114,11 @@ app.include_router(v2_router.router)
 @app.get("/health")
 def health() -> dict:
     from app.infra.llm.circuit_breaker import circuit_breaker
-    from app.modules.ideology import repository as lexicon_filter
+    from app.modules.ideology_eval import repository as lexicon_filter
     from app.modules.blacklist import repository as blacklist_filter
     from app.modules.sensitive import repository as sensitive_filter
-    from app.modules.risk_control import repository as risk_rule_filter
+    from app.modules.ideology_redline import repository as redline_rule_filter
+    from app.modules.embedding_check.repository import get_status as embedding_check_status
 
     return {
         "status": "ok",
@@ -137,8 +138,9 @@ def health() -> dict:
             "loaded": len(sensitive_filter.get_data().categories) > 0,
             "categories_count": len(sensitive_filter.get_data().categories)
         },
-        "risk_rules": {
-            "loaded": len(risk_rule_filter.get_data().rules) > 0,
-            "rules_count": len(risk_rule_filter.get_data().rules)
-        }
+        "ideology_redline_rules": {
+            "loaded": len(redline_rule_filter.get_data().rules) > 0,
+            "rules_count": len(redline_rule_filter.get_data().rules)
+        },
+        "embedding_check": embedding_check_status(),
     }

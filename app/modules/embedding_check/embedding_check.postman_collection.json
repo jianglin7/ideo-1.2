@@ -1,0 +1,63 @@
+{
+  "info": {
+    "name": "ideo-v1.2 / embedding-check",
+    "description": "思政词库 embedding 独立检测（需 EMBEDDING_ENABLED、网关配置；先 rebuild 再 check）。环境变量见本目录 env.example",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8002" }
+  ],
+  "item": [
+    {
+      "name": "embedding-check / ideology-lexicon / rebuild",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{}" },
+        "url": "{{base_url}}/v2/embedding-check/ideology-lexicon/rebuild",
+        "description": "从内存词库拉关键词，调 embedding 网关批量向量化，写入本模块 data/ 下 .faiss 与 meta.json"
+      }
+    },
+    {
+      "name": "embedding-check / ideology-lexicon / status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/v2/embedding-check/ideology-lexicon/status"
+      }
+    },
+    {
+      "name": "embedding-check / reload-env",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/v2/embedding-check/reload-env",
+        "description": "重新读取根目录 .env 中的 EMBEDDING_*（不重建索引）"
+      }
+    },
+    {
+      "name": "embedding-check / ideology-lexicon / check (text)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"这套定位系统背后体现的是关键核心技术不能受制于人，必须走自主可控的发展道路。\",\n  \"top_k\": 8,\n  \"threshold\": 0.65\n}"
+        },
+        "url": "{{base_url}}/v2/embedding-check/ideology-lexicon"
+      }
+    },
+    {
+      "name": "embedding-check / ideology-lexicon / check (segments)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"segments\": [\n    {\n      \"start_time\": \"0\",\n      \"end_time\": \"10\",\n      \"text\": \"这套定位系统背后体现的是关键核心技术不能受制于人。\"\n    }\n  ],\n  \"top_k\": 5,\n  \"threshold\": 0.72\n}"
+        },
+        "url": "{{base_url}}/v2/embedding-check/ideology-lexicon"
+      }
+    }
+  ]
+}

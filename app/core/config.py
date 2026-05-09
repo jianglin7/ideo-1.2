@@ -15,11 +15,11 @@ class BusinessLimitsConfig(BaseModel):
 
 class TimeoutsConfig(BaseModel):
     request_timeout_seconds: float = 300.0
-    ideology_timeout_seconds: float = 300.0
+    ideology_eval_timeout_seconds: float = 300.0
     stance_timeout_seconds: float = 300.0
     value_judgment_timeout_seconds: float = 300.0
     sensitive_timeout_seconds: float = 300.0
-    risk_control_timeout_seconds: float = 300.0
+    ideology_redline_timeout_seconds: float = 300.0
 
 
 class CircuitBreakerConfig(BaseModel):
@@ -93,27 +93,26 @@ class Settings(BaseSettings):
     step_seconds: int = 60
 
     # 留空则启动时降级读本地种子文件
-    lexicon_source_url: str = ""
+    ideology_lexicon_source_url: str = ""
     blacklist_source_url: str = ""
     sensitive_source_url: str = ""
-    risk_rules_source_url: str = ""
+    ideology_redline_rules_source_url: str = ""
 
     data_dir: Path = APP_DIR / "data"
 
-    # 风控研判：llm_context 模式上下文窗口（前后各 N 段切片）
-    risk_control_context_window_segments: int = 3
+    ideology_redline_context_window_segments: int = 3
 
     @property
-    def lexicon_seed_path(self) -> Path:
-        return self.data_dir / "lexicon.json"
+    def ideology_lexicon_seed_path(self) -> Path:
+        return self.data_dir / "ideology_lexicon.json"
 
     @property
     def prompts_dir(self) -> Path:
         return APP_DIR / "prompts"
 
     @property
-    def prompt_path(self) -> Path:
-        return self.prompts_dir / "ideology_analysis.md"
+    def ideology_eval_prompt_path(self) -> Path:
+        return self.prompts_dir / "ideology_eval.md"
 
     @property
     def blacklist_seed_path(self) -> Path:
@@ -136,12 +135,16 @@ class Settings(BaseSettings):
         return self.prompts_dir / "value_judgment.md"
 
     @property
-    def risk_rules_seed_path(self) -> Path:
-        return self.data_dir / "risk_rules.json"
+    def ideology_redline_rules_seed_path(self) -> Path:
+        return self.data_dir / "ideology_redline_rules.json"
 
     @property
-    def risk_context_check_prompt_path(self) -> Path:
-        return self.prompts_dir / "risk_context_check.md"
+    def ideology_redline_stance_prompt_path(self) -> Path:
+        return self.prompts_dir / "ideology_redline_stance_check.md"
+
+    @property
+    def ideology_redline_context_prompt_path(self) -> Path:
+        return self.prompts_dir / "ideology_redline_context_check.md"
 
 settings = Settings()
 

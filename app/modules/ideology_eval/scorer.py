@@ -1,9 +1,9 @@
-from app.models.schemas import SliceAnalysis, ScoreDetail, ScoringConfig
+from app.models.schemas import IdeologySliceResult, IdeologyScore, IdeologyScoringConfig
 
 _QUALITY_MAP = {"高": 1.0, "中": 0.6, "低": 0.2}
 
 
-def _merged_seconds(slices: list[SliceAnalysis]) -> float:
+def _merged_seconds(slices: list[IdeologySliceResult]) -> float:
     intervals = sorted((float(s.start_time), float(s.end_time)) for s in slices)
     if not intervals:
         return 0.0
@@ -20,10 +20,10 @@ def _merged_seconds(slices: list[SliceAnalysis]) -> float:
 
 
 def compute_score(
-    slices: list[SliceAnalysis],
+    slices: list[IdeologySliceResult],
     total_seconds: float,
-    cfg: ScoringConfig,
-) -> ScoreDetail:
+    cfg: IdeologyScoringConfig,
+) -> IdeologyScore:
     ideology_slices = [s for s in slices if s.has_ideology]
 
     # D1: 时间密度（合并重叠窗口后计算）
@@ -43,4 +43,4 @@ def compute_score(
     w_sum = cfg.weight_density + cfg.weight_quality + cfg.weight_breadth
     total = (d1 * cfg.weight_density + d2 * cfg.weight_quality + d3 * cfg.weight_breadth) / w_sum
 
-    return ScoreDetail(d1_density=round(d1, 2), d2_quality=round(d2, 2), d3_breadth=round(d3, 2), total=round(total, 2))
+    return IdeologyScore(d1_density=round(d1, 2), d2_quality=round(d2, 2), d3_breadth=round(d3, 2), total=round(total, 2))

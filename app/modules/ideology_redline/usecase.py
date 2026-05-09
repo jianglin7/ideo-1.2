@@ -7,20 +7,20 @@ from app.infra.llm import client as llm_client
 from app.middleware.request_id import get_request_id
 from app.models.schemas import (
     BlacklistData,
-    JudgmentMode,
-    RiskCheckRequest,
-    RiskCheckResponse,
-    RiskKeywordHit,
-    RiskRule,
-    RiskRuleCreateRequest,
-    RiskRuleData,
-    RiskRuleHit,
-    RiskRuleUpdateRequest,
+    RedlineCheckRequest,
+    RedlineCheckResponse,
+    RedlineJudgmentMode,
+    RedlineKeywordHit,
+    RedlineRule,
+    RedlineRuleCreateRequest,
+    RedlineRuleData,
+    RedlineRuleHit,
+    RedlineRuleUpdateRequest,
     Slice,
     UsageInfo,
 )
 from app.modules.blacklist import repository as blacklist_filter
-from app.modules.risk_control import prompts, repository as rule_filter
+from app.modules.ideology_redline import prompts, repository as rule_filter
 from app.shared import slicing
 
 logger = logging.getLogger(__name__)
@@ -35,20 +35,11 @@ def _get_semaphore() -> asyncio.Semaphore:
     return _semaphore
 
 
-# ── 关键词命中 ──────────────────────────────────────────────────────
-
-
 def _scan_slice(
     sl: Slice, blacklist: BlacklistData
-) -> tuple[list[RiskKeywordHit], dict[str, list[str]]]:
-    """
-    对一个切片扫描所有黑名单关键词。
-    返回：
-    - hits: list[{category, keyword}] 命中明细（去重）
-    - by_category: {category_name: [keyword, ...]} 按实体库聚合（去重）
-    
-    """
-    hits: list[RiskKeywordHit] = []
+) -> tuple[list[RedlineKeywordHit], dict[str, list[str]]]:
+    """对一个切片扫描所有黑名单关键词，返回命中明细与按实体库聚合结果。"""
+    hits: list[RedlineKeywordHit] = []
     by_category: dict[str, list[str]] = {}
     seen: set[tuple[str, str]] = set()
 
@@ -59,21 +50,15 @@ def _scan_slice(
                 if key in seen:
                     continue
                 seen.add(key)
-                hits.append(RiskKeywordHit(category=cat.name, keyword=keyword))
+                hits.append(RedlineKeywordHit(category=cat.name, keyword=keyword))
                 by_category.setdefault(cat.name, []).append(keyword)
     return hits, by_category
 
 
-# ── 研判：rule_direct ──────────────────────────────────────────────
-
-
 def _judge_rule_direct(
-    rule: RiskRule, by_category: dict[str, list[str]]
+    rule: RedlineRule, by_category: dict[str, list[str]]
 ) -> tuple[bool, str, str]:
     return True, "高", prompts.build_rule_direct_evidence(rule, by_category)
-
-
-# ── 研判：LLM 通用 ────────────────────────────────────────────────
 
 
 def _coerce_llm_judgment(
@@ -85,7 +70,7 @@ def _coerce_llm_judgment(
             return True, "高", "LLM 拒绝分析该内容，可能触发安全策略"
 
     if not isinstance(result, dict) or "is_violation" not in result:
-        logger.warning(f"[风控研判] 规则 {rule_name} LLM 返回格式异常: {result}")
+        logger.warning(f"[思政红线检测] 规则 {rule_name} LLM 返回格式异常: {result}")
         return False, "低", "LLM 返回格式异常"
 
     is_violation = result.get("is_violation", False)
@@ -110,15 +95,15 @@ async def _call_llm(system_prompt: str, user_message: str, rule_name: str) -> di
                 user_message=user_message, system_prompt=system_prompt
             )
         except Exception as e:
-            logger.error(f"[风控研判] 规则 {rule_name} LLM 调用失败: {e}")
+            logger.error(f"[思政红线检测] 规则 {rule_name} LLM 调用失败: {e}")
             return {"_error": str(e)}
 
 
 async def _judge_llm_stance(
-    rule: RiskRule, target: Slice, by_category: dict[str, list[str]]
+    rule: RedlineRule, target: Slice, by_category: dict[str, list[str]], sensitivity: str
 ) -> tuple[bool, str, str]:
     system_prompt = prompts.load_stance_system_prompt()
-    user_prompt = prompts.build_stance_user_prompt(rule, target, by_category)
+    user_prompt = prompts.build_stance_user_prompt(rule, target, by_category, sensitivity)
     result = await _call_llm(system_prompt, user_prompt, rule.name)
     if "_error" in result:
         return False, "低", f"LLM 调用失败：{result['_error']}"
@@ -126,15 +111,16 @@ async def _judge_llm_stance(
 
 
 async def _judge_llm_context(
-    rule: RiskRule,
+    rule: RedlineRule,
     target: Slice,
     prev_slices: list[Slice],
     next_slices: list[Slice],
     by_category: dict[str, list[str]],
+    sensitivity: str,
 ) -> tuple[bool, str, str]:
     system_prompt = prompts.load_context_system_prompt()
     user_prompt = prompts.build_context_user_prompt(
-        rule, target, prev_slices, next_slices, by_category
+        rule, target, prev_slices, next_slices, by_category, sensitivity
     )
     result = await _call_llm(system_prompt, user_prompt, rule.name)
     if "_error" in result:
@@ -142,10 +128,7 @@ async def _judge_llm_context(
     return _coerce_llm_judgment(rule.name, result)
 
 
-# ── 主流程 ─────────────────────────────────────────────────────────
-
-
-def _validate_request(body: RiskCheckRequest) -> None:
+def _validate_request(body: RedlineCheckRequest) -> None:
     if not body.segments:
         raise BadRequestException("segments 不能为空")
     if len(body.segments) > settings.business_limits.max_segments:
@@ -175,7 +158,7 @@ def _validate_request(body: RiskCheckRequest) -> None:
             raise BadRequestException(f"segment[{i}] 时间格式错误")
 
 
-async def run_risk_check(body: RiskCheckRequest) -> RiskCheckResponse:
+async def run_redline_check(body: RedlineCheckRequest) -> RedlineCheckResponse:
     llm_client.reset_usage()
     request_id = get_request_id()
 
@@ -183,24 +166,20 @@ async def run_risk_check(body: RiskCheckRequest) -> RiskCheckResponse:
 
     rules = rule_filter.get_enabled_rules()
     if not rules:
-        return RiskCheckResponse(request_id=request_id, hits=[], usage=UsageInfo())
+        return RedlineCheckResponse(request_id=request_id, hits=[], usage=UsageInfo())
 
     slices = slicing.slice_segments(body.segments, body.window_seconds)
     if not slices:
-        return RiskCheckResponse(request_id=request_id, hits=[], usage=UsageInfo())
+        return RedlineCheckResponse(request_id=request_id, hits=[], usage=UsageInfo())
 
     blacklist = blacklist_filter.get_data()
-
-    # 1) 切片级关键词扫描
-    scan_results: list[tuple[list[RiskKeywordHit], dict[str, list[str]]]] = [
+    scan_results: list[tuple[list[RedlineKeywordHit], dict[str, list[str]]]] = [
         _scan_slice(sl, blacklist) for sl in slices
     ]
 
-    context_n = max(0, settings.risk_control_context_window_segments)
-
-    # 2) 收集每个切片需要触发的（rule, judgment_mode）对，并发执行 LLM
-    pending: list[tuple[int, RiskRule, asyncio.Task | None]] = []
-    direct_hits: list[RiskRuleHit] = []
+    context_n = max(0, settings.ideology_redline_context_window_segments)
+    pending: list[tuple[int, RedlineRule, asyncio.Task | None]] = []
+    direct_hits: list[RedlineRuleHit] = []
 
     async def _spawn_llm_task(coro) -> asyncio.Task:
         return asyncio.create_task(coro)
@@ -216,26 +195,29 @@ async def run_risk_check(body: RiskCheckRequest) -> RiskCheckResponse:
                 continue
 
             mode = rule.judgment_mode
-            if mode == JudgmentMode.rule_direct:
+            if mode == RedlineJudgmentMode.rule_direct:
                 is_v, conf, evi = _judge_rule_direct(rule, by_category)
                 direct_hits.append(
                     _build_hit(rule, sl, by_category, is_v, conf, evi)
                 )
-            elif mode == JudgmentMode.llm_stance:
-                task = await _spawn_llm_task(_judge_llm_stance(rule, sl, by_category))
+            elif mode == RedlineJudgmentMode.llm_stance:
+                task = await _spawn_llm_task(
+                    _judge_llm_stance(rule, sl, by_category, body.sensitivity)
+                )
                 pending.append((idx, rule, task))
-            elif mode == JudgmentMode.llm_context:
+            elif mode == RedlineJudgmentMode.llm_context:
                 prev_slices = slices[max(0, idx - context_n) : idx]
                 next_slices = slices[idx + 1 : idx + 1 + context_n]
                 task = await _spawn_llm_task(
-                    _judge_llm_context(rule, sl, prev_slices, next_slices, by_category)
+                    _judge_llm_context(
+                        rule, sl, prev_slices, next_slices, by_category, body.sensitivity
+                    )
                 )
                 pending.append((idx, rule, task))
             else:
                 logger.warning(f"未知的 judgment_mode: {mode}，跳过规则 {rule.name}")
 
-    # 3) 等待 LLM 任务
-    llm_hits: list[RiskRuleHit] = []
+    llm_hits: list[RedlineRuleHit] = []
     if pending:
         results = await asyncio.gather(
             *(t for _, _, t in pending), return_exceptions=True
@@ -244,17 +226,16 @@ async def run_risk_check(body: RiskCheckRequest) -> RiskCheckResponse:
             sl = slices[idx]
             _, by_category = scan_results[idx]
             if isinstance(res, Exception):
-                logger.error(f"[风控研判] 规则 {rule.name} 任务异常: {res}")
+                logger.error(f"[思政红线检测] 规则 {rule.name} 任务异常: {res}")
                 is_v, conf, evi = False, "低", f"研判失败: {res}"
             else:
                 is_v, conf, evi = res
             llm_hits.append(_build_hit(rule, sl, by_category, is_v, conf, evi))
 
-    # 4) 输出顺序：按切片时间，规则保留全部
     all_hits = direct_hits + llm_hits
     all_hits.sort(key=lambda h: (float(h.start_time), h.rule_name))
 
-    return RiskCheckResponse(
+    return RedlineCheckResponse(
         request_id=request_id,
         hits=all_hits,
         usage=UsageInfo(**llm_client.get_usage()),
@@ -262,19 +243,19 @@ async def run_risk_check(body: RiskCheckRequest) -> RiskCheckResponse:
 
 
 def _build_hit(
-    rule: RiskRule,
+    rule: RedlineRule,
     sl: Slice,
     by_category: dict[str, list[str]],
     is_violation: bool,
     confidence: str,
     evidence: str,
-) -> RiskRuleHit:
+) -> RedlineRuleHit:
     hit_categories = [c for c in rule.category_names if c in by_category]
-    hit_keywords: list[RiskKeywordHit] = []
+    hit_keywords: list[RedlineKeywordHit] = []
     for cat_name in hit_categories:
         for kw in by_category.get(cat_name, []):
-            hit_keywords.append(RiskKeywordHit(category=cat_name, keyword=kw))
-    return RiskRuleHit(
+            hit_keywords.append(RedlineKeywordHit(category=cat_name, keyword=kw))
+    return RedlineRuleHit(
         rule_id=rule.id,
         rule_name=rule.name,
         risk_level=rule.risk_level,
@@ -291,9 +272,6 @@ def _build_hit(
     )
 
 
-# ── CRUD usecase ──────────────────────────────────────────────────
-
-
 def _validate_categories_exist(category_names: list[str]) -> None:
     if not category_names:
         raise BadRequestException("category_names 不能为空")
@@ -304,18 +282,18 @@ def _validate_categories_exist(category_names: list[str]) -> None:
         raise BadRequestException(f"以下实体库不存在：{', '.join(missing)}")
 
 
-def list_rules(enabled: bool | None = None, risk_level: str | None = None) -> RiskRuleData:
-    return RiskRuleData(rules=rule_filter.list_rules(enabled=enabled, risk_level=risk_level))
+def list_rules(enabled: bool | None = None, risk_level: str | None = None) -> RedlineRuleData:
+    return RedlineRuleData(rules=rule_filter.list_rules(enabled=enabled, risk_level=risk_level))
 
 
-def get_rule(rule_id: str) -> RiskRule:
+def get_rule(rule_id: str) -> RedlineRule:
     rule = rule_filter.get_rule(rule_id)
     if rule is None:
         raise NotFoundException(f"规则 '{rule_id}' 不存在")
     return rule
 
 
-def create_rule(req: RiskRuleCreateRequest) -> RiskRule:
+def create_rule(req: RedlineRuleCreateRequest) -> RedlineRule:
     if not req.name.strip():
         raise BadRequestException("规则名称不能为空")
     _validate_categories_exist(req.category_names)
@@ -325,7 +303,7 @@ def create_rule(req: RiskRuleCreateRequest) -> RiskRule:
         raise BadRequestException(str(e))
 
 
-def update_rule(rule_id: str, req: RiskRuleUpdateRequest) -> RiskRule:
+def update_rule(rule_id: str, req: RedlineRuleUpdateRequest) -> RedlineRule:
     if req.name is not None and not req.name.strip():
         raise BadRequestException("规则名称不能为空")
     if req.category_names is not None:
@@ -345,12 +323,12 @@ def delete_rule(rule_id: str) -> None:
         raise NotFoundException(str(e))
 
 
-def set_enabled(rule_id: str, enabled: bool) -> RiskRule:
+def set_enabled(rule_id: str, enabled: bool) -> RedlineRule:
     try:
         return rule_filter.set_enabled(rule_id, enabled)
     except KeyError as e:
         raise NotFoundException(str(e))
 
 
-def reload() -> RiskRuleData:
+def reload() -> RedlineRuleData:
     return rule_filter.reload_from_source()

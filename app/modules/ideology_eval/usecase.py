@@ -10,21 +10,21 @@ from app.infra.llm.circuit_breaker import circuit_breaker
 from app.infra.llm.metrics import metrics
 from app.middleware.request_id import get_request_id
 from app.models.schemas import (
-    ASRInput,
-    AnalysisReport,
+    IdeologyEvalRequest,
+    IdeologyEvalResponse,
     KeywordsModifyRequest,
-    LexiconData,
-    LexiconReplaceRequest,
-    Level2UpsertRequest,
-    ScoringConfig,
-    SliceAnalysis,
+    IdeologyLexiconData,
+    IdeologyLexiconReplaceRequest,
+    IdeologyDimensionUpsertRequest,
+    IdeologyScoringConfig,
+    IdeologySliceResult,
 )
-from app.modules.ideology import analyzer, repository as lexicon_filter, scorer
+from app.modules.ideology_eval import analyzer, repository as lexicon_filter, scorer
 from app.modules.sensitive import repository as sensitive_filter
 from app.shared import slicing
 
 
-def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
+def _merge_ideology_seconds(results: list[IdeologySliceResult]) -> float:
     intervals = sorted(
         [(float(s.start_time), float(s.end_time)) for s in results if s.has_ideology]
     )
@@ -42,7 +42,7 @@ def _merge_ideology_seconds(results: list[SliceAnalysis]) -> float:
     return total
 
 
-async def run_analysis(body: ASRInput) -> AnalysisReport:
+async def run_analysis(body: IdeologyEvalRequest) -> IdeologyEvalResponse:
     llm_client.reset_usage()
     request_id = get_request_id()
 
@@ -75,9 +75,15 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
     if circuit_breaker.is_open:
         raise CircuitBreakerOpenException("LLM 服务暂时不可用，请稍后重试")
 
-    cfg = body.scoring or ScoringConfig()
+    cfg = body.scoring or IdeologyScoringConfig()
     slices = slicing.slice_segments(body.segments, body.window_seconds)
-    results = await analyzer.analyze_slices(slices)
+    emb_cfg = body.embedding
+    results = await analyzer.analyze_slices(
+        slices,
+        use_embedding=bool(emb_cfg and emb_cfg.enabled),
+        embedding_top_k=emb_cfg.top_k if emb_cfg else None,
+        embedding_threshold=emb_cfg.threshold if emb_cfg else None,
+    )
 
     total_seconds = (
         max(float(seg.end_time) for seg in body.segments) - min(float(seg.start_time) for seg in body.segments)
@@ -88,7 +94,7 @@ async def run_analysis(body: ASRInput) -> AnalysisReport:
     score = scorer.compute_score(results, total_seconds, cfg)
     usage = llm_client.get_usage()
 
-    return AnalysisReport(
+    return IdeologyEvalResponse(
         total_seconds=f"{total_seconds:.2f}",
         ideology_seconds=f"{ideology_seconds:.2f}",
         ideology_slices=[s for s in results if s.has_ideology],
@@ -117,48 +123,48 @@ def reload_config() -> dict:
         raise ServiceUnavailableException(f"配置重载失败: {str(e)}")
 
 
-def get_lexicon() -> LexiconData:
+def get_lexicon() -> IdeologyLexiconData:
     return lexicon_filter.get_data()
 
 
-def replace_lexicon(body: LexiconReplaceRequest) -> LexiconData:
+def replace_lexicon(body: IdeologyLexiconReplaceRequest) -> IdeologyLexiconData:
     return lexicon_filter.replace_all(body.categories)
 
 
-def webhook_reload_lexicon() -> LexiconData:
+def webhook_reload_lexicon() -> IdeologyLexiconData:
     return lexicon_filter.reload_from_source()
 
 
-def add_category(l1_name: str) -> LexiconData:
+def add_category(l1_name: str) -> IdeologyLexiconData:
     return lexicon_filter.add_category(l1_name)
 
 
-def delete_category(l1_name: str) -> LexiconData:
+def delete_category(l1_name: str) -> IdeologyLexiconData:
     return lexicon_filter.delete_category(l1_name)
 
 
-def upsert_level2(l1_name: str, body: Level2UpsertRequest) -> LexiconData:
+def upsert_level2(l1_name: str, body: IdeologyDimensionUpsertRequest) -> IdeologyLexiconData:
     try:
         return lexicon_filter.upsert_level2(l1_name, body.name, body.keywords)
     except KeyError as e:
         raise NotFoundException(detail=str(e))
 
 
-def delete_level2(l1_name: str, l2_name: str) -> LexiconData:
+def delete_level2(l1_name: str, l2_name: str) -> IdeologyLexiconData:
     try:
         return lexicon_filter.delete_level2(l1_name, l2_name)
     except KeyError as e:
         raise NotFoundException(detail=str(e))
 
 
-def add_keywords(l1_name: str, l2_name: str, body: KeywordsModifyRequest) -> LexiconData:
+def add_keywords(l1_name: str, l2_name: str, body: KeywordsModifyRequest) -> IdeologyLexiconData:
     try:
         return lexicon_filter.add_keywords(l1_name, l2_name, body.keywords)
     except KeyError as e:
         raise NotFoundException(detail=str(e))
 
 
-def delete_keywords(l1_name: str, l2_name: str, body: KeywordsModifyRequest) -> LexiconData:
+def delete_keywords(l1_name: str, l2_name: str, body: KeywordsModifyRequest) -> IdeologyLexiconData:
     try:
         return lexicon_filter.delete_keywords(l1_name, l2_name, body.keywords)
     except KeyError as e:

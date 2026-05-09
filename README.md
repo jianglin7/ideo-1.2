@@ -7,14 +7,14 @@
 - 敏感词检测（可选 LLM 二次语义校验）
 - 立场检测（按片段 1:1 自定义规则）
 - 价值判断检测
-- 风控研判（黑名单实体库 AND 命中 + 三种研判方式：规则直判 / LLM 立场 / LLM 上下文）
+- 思政红线检测（黑名单实体库 AND 命中 + 三种研判方式：规则直判 / LLM 立场 / LLM 上下文）
 
 ## 1. 当前代码状态
 
 - 主要业务代码位于 `app/modules/*`
 - LLM 基础设施位于 `app/infra/llm/*`
-- API 版本聚合入口位于 `app/api/v1/router.py`
-- 旧兼容层（`app/services/`、`app/api/v1/routes/`）不再使用
+- API 版本聚合入口位于 `app/api/v2/router.py`
+- 旧兼容层（`app/services/`、`app/api/v2/routes/`）不再使用
 - 仓库当前无 `tests/` 目录，也没有单测命令
 
 ## 2. 快速开始
@@ -45,7 +45,7 @@ LLM_MODEL=gpt-4o-mini
   },
   "timeouts": {
     "request_timeout_seconds": 300,
-    "ideology_timeout_seconds": 300
+    "ideology_eval_timeout_seconds": 300
   },
   "circuit_breaker": {
     "failure_threshold": 10,
@@ -94,13 +94,13 @@ curl http://localhost:8003/health
 ### 3.1 请求链路
 
 - `app/main.py`
-  - 注册 `v1` 聚合路由（`app/api/v1/router.py`）
+  - 注册 `v2` 聚合路由（`app/api/v2/router.py`）
   - 注册 `RequestIDMiddleware`，每个请求返回 `X-Request-ID`
   - 生命周期内启动定时任务：每天 `02:00` 自动刷新词库/黑名单/敏感词库
   - 服务关闭时清理调度器与 LLM HTTP 客户端
 - 路由版本规则
-  - `app/api/v1/router.py` 统一维护版本前缀 `/v1`
-  - `app/modules/*/router.py` 只维护业务前缀（不带 `/v1`）
+  - `app/api/v2/router.py` 统一维护版本前缀 `/v2`
+  - `app/modules/*/router.py` 只维护业务前缀（不带 `/v2`）
 
 ### 3.2 思政分析主流程
 
@@ -139,18 +139,22 @@ app/
     metrics.py
     circuit_breaker.py
   modules/
-    ideology/
+    ideology_eval/
+    ideology_redline/
     blacklist/
     sensitive/
     stance/
     value_judgment/
   prompts/
-    ideology_analysis.md
+    ideology_eval.md
+    ideology_redline_stance_check.md
+    ideology_redline_context_check.md
     stance_check.md
     value_judgment.md
     sensitive_secondary_check.md
   data/
-    lexicon.json
+    ideology_lexicon.json
+    ideology_redline_rules.json
     blacklist.json
     sensitive.json
 config.json
@@ -182,11 +186,11 @@ config.json
 ### 5.3 业务超时（`config.json` -> `timeouts`）
 
 - `timeouts.request_timeout_seconds`（默认 `300.0`）
-- `timeouts.ideology_timeout_seconds`（默认 `300.0`）
+- `timeouts.ideology_eval_timeout_seconds`（默认 `300.0`）
 - `timeouts.stance_timeout_seconds`（默认 `300.0`）
 - `timeouts.value_judgment_timeout_seconds`（默认 `300.0`）
 - `timeouts.sensitive_timeout_seconds`（默认 `300.0`）
-- `timeouts.risk_control_timeout_seconds`（默认 `300.0`）
+- `timeouts.ideology_redline_timeout_seconds`（默认 `300.0`）
 
 ### 5.4 批处理与指标
 
@@ -199,11 +203,11 @@ config.json
 
 - `circuit_breaker.failure_threshold`（默认 `10`）
 - `circuit_breaker.timeout_seconds`（默认 `60`）
-- `LEXICON_SOURCE_URL`
+- `IDEOLOGY_LEXICON_SOURCE_URL`
 - `BLACKLIST_SOURCE_URL`
 - `SENSITIVE_SOURCE_URL`
-- `RISK_RULES_SOURCE_URL`（风控规则库远端，留空则只用本地 `app/data/risk_rules.json`）
-- `risk_control_context_window_segments`（默认 `3`，`llm_context` 模式上下文取前后各 N 段切片）
+- `IDEOLOGY_REDLINE_RULES_SOURCE_URL`（思政红线规则库远端，留空则只用本地 `app/data/ideology_redline_rules.json`）
+- `ideology_redline_context_window_segments`（默认 `3`，`llm_context` 模式上下文取前后各 N 段切片）
 
 ### 5.6 业务输入上限（`config.json` -> `business_limits`）
 
@@ -218,7 +222,7 @@ config.json
 
 - `GET /health`
 
-### 6.2 思政分析模块（`/v1/ideology-analysis`）
+### 6.2 思政分析模块（`/v2/ideology-eval`）
 
 - `POST /run` 思政融入度分析
 - `GET /metrics` LLM 与接口指标
@@ -234,48 +238,48 @@ config.json
 - `POST /lexicon/categories/{l1_name}/children/{l2_name}/keywords` 添加关键词
 - `DELETE /lexicon/categories/{l1_name}/children/{l2_name}/keywords` 删除关键词
 
-### 6.3 黑名单模块（`/v1/blacklist`）
+### 6.3 黑名单模块（`/v2/blacklist`）
 
-- `GET /v1/blacklist`
-- `POST /v1/blacklist/check`
-- `POST /v1/blacklist/webhook/reload`
-- `POST /v1/blacklist/categories/{category_name}`
-- `DELETE /v1/blacklist/categories/{category_name}`
-- `POST /v1/blacklist/categories/{category_name}/keywords`
-- `DELETE /v1/blacklist/categories/{category_name}/keywords`
+- `GET /v2/blacklist`
+- `POST /v2/blacklist/check`
+- `POST /v2/blacklist/webhook/reload`
+- `POST /v2/blacklist/categories/{category_name}`
+- `DELETE /v2/blacklist/categories/{category_name}`
+- `POST /v2/blacklist/categories/{category_name}/keywords`
+- `DELETE /v2/blacklist/categories/{category_name}/keywords`
 
-### 6.4 敏感词模块（`/v1/sensitive`）
+### 6.4 敏感词模块（`/v2/sensitive`）
 
-- `GET /v1/sensitive`
-- `POST /v1/sensitive/check`
-- `POST /v1/sensitive/webhook/reload`
+- `GET /v2/sensitive`
+- `POST /v2/sensitive/check`
+- `POST /v2/sensitive/webhook/reload`
 
-### 6.5 立场检测模块（`/v1/ideology-stance`）
+### 6.5 立场检测模块（`/v2/ideology-stance`）
 
-- `POST /v1/ideology-stance/check`
+- `POST /v2/ideology-stance/check`
 
-### 6.6 价值判断模块（`/v1/value-judgment`）
+### 6.6 价值判断模块（`/v2/value-judgment`）
 
-- `POST /v1/value-judgment/check`
+- `POST /v2/value-judgment/check`
 
-### 6.7 风控研判模块（`/v2/risk-control`）
+### 6.7 思政红线检测模块（`/v2/ideology-redline`）
 
-- `POST /v2/risk-control/check` 风控研判检测（命中实体库 AND + 三种研判方式）
-- `GET /v2/risk-control/rules` 列表（支持 `enabled` / `risk_level` 过滤）
-- `POST /v2/risk-control/rules` 新建规则
-- `GET /v2/risk-control/rules/{rule_id}` 详情
-- `PUT /v2/risk-control/rules/{rule_id}` 编辑（字段可选）
-- `DELETE /v2/risk-control/rules/{rule_id}` 删除
-- `POST /v2/risk-control/rules/{rule_id}/enable` 启用
-- `POST /v2/risk-control/rules/{rule_id}/disable` 停用
-- `POST /v2/risk-control/webhook/reload` 从远程/本地刷新规则库
+- `POST /v2/ideology-redline/check` 思政红线检测（命中实体库 AND + 三种研判方式）
+- `GET /v2/ideology-redline/rules` 列表（支持 `enabled` / `risk_level` 过滤）
+- `POST /v2/ideology-redline/rules` 新建思政红线规则
+- `GET /v2/ideology-redline/rules/{rule_id}` 详情
+- `PUT /v2/ideology-redline/rules/{rule_id}` 编辑思政红线规则（字段可选）
+- `DELETE /v2/ideology-redline/rules/{rule_id}` 删除思政红线规则
+- `POST /v2/ideology-redline/rules/{rule_id}/enable` 启用
+- `POST /v2/ideology-redline/rules/{rule_id}/disable` 停用
+- `POST /v2/ideology-redline/webhook/reload` 从远程/本地刷新思政红线规则库
 
 ## 7. 关键请求示例
 
 ### 7.1 思政分析
 
 ```bash
-curl -X POST 'http://localhost:8003/v1/ideology-analysis/run' \
+curl -X POST 'http://localhost:8003/v2/ideology-eval/run' \
   -H 'Content-Type: application/json' \
   -d '{
     "segments": [
@@ -298,7 +302,7 @@ curl -X POST 'http://localhost:8003/v1/ideology-analysis/run' \
 ### 7.2 黑名单检测
 
 ```bash
-curl -X POST 'http://localhost:8003/v1/blacklist/check' \
+curl -X POST 'http://localhost:8003/v2/blacklist/check' \
   -H 'Content-Type: application/json' \
   -d '{
     "segments": [
@@ -311,7 +315,7 @@ curl -X POST 'http://localhost:8003/v1/blacklist/check' \
 ### 7.3 敏感词检测（启用二次语义校验）
 
 ```bash
-curl -X POST 'http://localhost:8003/v1/sensitive/check' \
+curl -X POST 'http://localhost:8003/v2/sensitive/check' \
   -H 'Content-Type: application/json' \
   -d '{
     "segments": [
@@ -324,7 +328,7 @@ curl -X POST 'http://localhost:8003/v1/sensitive/check' \
 ### 7.4 立场检测（每条片段自带规则）
 
 ```bash
-curl -X POST 'http://localhost:8003/v1/ideology-stance/check' \
+curl -X POST 'http://localhost:8003/v2/ideology-stance/check' \
   -H 'Content-Type: application/json' \
   -d '{
     "sensitivity": "均衡模式",
@@ -345,7 +349,7 @@ curl -X POST 'http://localhost:8003/v1/ideology-stance/check' \
 ### 7.5 价值判断
 
 ```bash
-curl -X POST 'http://localhost:8003/v1/value-judgment/check' \
+curl -X POST 'http://localhost:8003/v2/value-judgment/check' \
   -H 'Content-Type: application/json' \
   -d '{
     "course_name": "高等数学",
@@ -356,17 +360,18 @@ curl -X POST 'http://localhost:8003/v1/value-judgment/check' \
   }'
 ```
 
-### 7.6 风控研判
+### 7.6 思政红线检测
 
 ```bash
-curl -X POST 'http://localhost:8003/v2/risk-control/check' \
+curl -X POST 'http://localhost:8003/v2/ideology-redline/check' \
   -H 'Content-Type: application/json' \
   -d '{
     "segments": [
       {"start_time": 0,   "end_time": 60,  "text": "示例文本一"},
       {"start_time": 60,  "end_time": 120, "text": "示例文本二"}
     ],
-    "window_seconds": 60
+    "window_seconds": 60,
+    "sensitivity": "均衡模式"
   }'
 ```
 
@@ -379,49 +384,50 @@ curl -X POST 'http://localhost:8003/v2/risk-control/check' \
 
 ## 8. 输入限制与默认值
 
-### 8.1 思政分析 `POST /v1/ideology-analysis/run`
+### 8.1 思政分析 `POST /v2/ideology-eval/run`
 
 - `segments` 不能为空，最多 `10000`
 - 单条 `segment.text` 最长 `5000`
 - `window_seconds` 默认 `60`，最大 `600`
 
-### 8.2 黑名单检测 `POST /v1/blacklist/check`
+### 8.2 黑名单检测 `POST /v2/blacklist/check`
 
 - `segments` 不能为空，最多 `10000`
 - 单条 `segment.text` 最长 `5000`
 - `window_seconds` 默认 `60`，最大 `600`
 
-### 8.3 敏感词检测 `POST /v1/sensitive/check`
+### 8.3 敏感词检测 `POST /v2/sensitive/check`
 
 - `segments` 不能为空，最多 `10000`
 - 单条 `segment.text` 最长 `5000`
 - `secondary_check` 默认 `false`
 
-### 8.4 立场检测 `POST /v1/ideology-stance/check`
+### 8.4 立场检测 `POST /v2/ideology-stance/check`
 
 - `segments` 不能为空，最多 `10000`
 - 单条 `segment.text` 最长 `10000`
 - `sensitivity`：`高灵敏度` / `均衡模式` / `低灵敏度`
 - 每条 segment 必须携带 `rule.name` 与 `rule.definition`
 
-### 8.5 价值判断 `POST /v1/value-judgment/check`
+### 8.5 价值判断 `POST /v2/value-judgment/check`
 
 - `segments` 不能为空，最多 `10000`
 - 单条 `segment.text` 最长 `10000`
 - `window_seconds` 默认 `60`，最大 `600`
 
-### 8.6 风控研判 `POST /v2/risk-control/check`
+### 8.6 思政红线检测 `POST /v2/ideology-redline/check`
 
 - `segments` 不能为空，最多 `10000`
 - 单条 `segment.text` 最长 `5000`
 - `window_seconds` 默认 `60`，最大 `600`
+- `sensitivity` 默认 `均衡模式`，取值 `高灵敏度` / `均衡模式` / `低灵敏度`，仅作用于 `llm_stance` / `llm_context`
 - AND 命中范围：仅同一切片内 `set(rule.category_names) ⊆ hit_categories` 全命中才触发研判
 
 ## 9. 数据源与持久化规则
 
 ### 9.1 词库（Lexicon）
 
-- 启动时优先读取 `LEXICON_SOURCE_URL`，失败则降级本地 `app/data/lexicon.json`
+- 启动时优先读取 `IDEOLOGY_LEXICON_SOURCE_URL`，失败则降级本地 `app/data/ideology_lexicon.json`
 - 远程加载成功后会保存到本地 seed 文件
 - CRUD 与替换接口会更新内存并持久化到本地文件
 
@@ -434,27 +440,27 @@ curl -X POST 'http://localhost:8003/v2/risk-control/check' \
 ### 9.3 敏感词库（Sensitive）
 
 - 启动时优先读取 `SENSITIVE_SOURCE_URL`，失败则降级本地 `app/data/sensitive.json`
-- `POST /v1/sensitive/webhook/reload` 可重载
+- `POST /v2/sensitive/webhook/reload` 可重载
 - 当前未提供敏感词 CRUD 接口
 
-### 9.4 风控规则库（Risk Rules）
+### 9.4 思政红线规则库（Ideology Redline Rules）
 
-- 启动时优先读取 `RISK_RULES_SOURCE_URL`，失败则降级本地 `app/data/risk_rules.json`
+- 启动时优先读取 `IDEOLOGY_REDLINE_RULES_SOURCE_URL`，失败则降级本地 `app/data/ideology_redline_rules.json`
 - 远程加载成功后会保存到本地 seed 文件
 - CRUD（新建 / 编辑 / 删除 / 启停）会立即持久化到本地文件，无需重启
-- `POST /v2/risk-control/webhook/reload` 可手动重载；每天 02:00 自动重载
+- `POST /v2/ideology-redline/webhook/reload` 可手动重载；每天 02:00 自动重载
 
 ## 10. 可观测性与错误码
 
 ### 10.1 指标接口
 
-- `GET /v1/ideology-analysis/metrics`
+- `GET /v2/ideology-eval/metrics`
   - LLM 总调用、成功率、平均/分位延迟、错误类型统计
   - 各业务接口调用统计（总数、成功率、延迟）
 
 ### 10.2 熔断器状态
 
-- `GET /v1/ideology-analysis/circuit-breaker`
+- `GET /v2/ideology-eval/circuit-breaker`
   - `state`: `closed` / `open` / `half_open`
   - `failure_count`
   - `last_failure_time`
@@ -484,15 +490,16 @@ curl -X POST 'http://localhost:8003/v2/risk-control/check' \
 ### 11.1 热更新
 
 - 以下 prompt 文件是“按请求读取”，修改后无需重启：
-  - `app/prompts/ideology_analysis.md`
+  - `app/prompts/ideology_eval.md`
+  - `app/prompts/ideology_redline_stance_check.md`
+  - `app/prompts/ideology_redline_context_check.md`
   - `app/prompts/stance_check.md`
   - `app/prompts/value_judgment.md`
   - `app/prompts/sensitive_secondary_check.md`
-  - `app/prompts/risk_context_check.md`
 
 ### 11.2 配置热重载
 
-- 调用 `POST /v1/ideology-analysis/reload-config`
+- 调用 `POST /v2/ideology-eval/reload-config`
 - 会刷新 settings，并重置部分运行时状态（如并发信号量、metrics 容量）
 
 ### 11.3 请求追踪

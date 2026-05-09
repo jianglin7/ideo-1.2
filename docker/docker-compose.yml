@@ -5,7 +5,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
-    image: ideology-analysis:${APP_VERSION:-v1.0.0}-${BUILD_TIME:-local}
+    image: ideology-eval:${APP_VERSION:-v1.0.0}-${BUILD_TIME:-local}
     container_name: ideology-api-${APP_VERSION:-v1.0.0}-${BUILD_TIME:-local}
     ports:
       - "8003:8003"

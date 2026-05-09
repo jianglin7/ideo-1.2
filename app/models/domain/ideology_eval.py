@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.models.domain.common import ASRSegment, UsageInfo
 
 
-class ScoringConfig(BaseModel):
+class IdeologyScoringConfig(BaseModel):
     weight_density: float = Field(default=50.0, ge=0)
     weight_quality: float = Field(default=30.0, ge=0)
     weight_breadth: float = Field(default=20.0, ge=0)
@@ -13,10 +13,26 @@ class ScoringConfig(BaseModel):
     breadth_baseline_count: int = Field(default=2, gt=0)
 
 
-class ASRInput(BaseModel):
+class IdeologyEmbeddingConfig(BaseModel):
+    """embedding 语义召回配置；不传则不启用，传入后字段可部分覆盖默认配置。"""
+
+    enabled: bool = Field(default=False, description="是否启用 embedding 语义召回")
+    top_k: int | None = Field(
+        default=None, ge=1, le=50, description="召回 top_k，留空使用 .env 默认"
+    )
+    threshold: float | None = Field(
+        default=None, ge=-1.0, le=1.0, description="相似度阈值，留空使用 .env 默认"
+    )
+
+
+class IdeologyEvalRequest(BaseModel):
     segments: list[ASRSegment]
     window_seconds: int = Field(default=60, gt=0, description="切片窗口大小（秒）")
-    scoring: ScoringConfig | None = None
+    scoring: IdeologyScoringConfig | None = None
+    embedding: IdeologyEmbeddingConfig | None = Field(
+        default=None,
+        description="embedding 语义召回配置；为空或 enabled=false 时使用关键词精确匹配",
+    )
 
 
 class Slice(BaseModel):
@@ -25,7 +41,7 @@ class Slice(BaseModel):
     text: str
 
 
-class SliceAnalysis(BaseModel):
+class IdeologySliceResult(BaseModel):
     start_time: str
     end_time: str
     text: str = ""
@@ -37,23 +53,23 @@ class SliceAnalysis(BaseModel):
     highlights: list[str] = Field(default_factory=list)
 
 
-class ScoreDetail(BaseModel):
+class IdeologyScore(BaseModel):
     d1_density: float = Field(description="时间密度得分 0-100")
     d2_quality: float = Field(description="融入质量得分 0-100")
     d3_breadth: float = Field(description="维度广度得分 0-100")
     total: float = Field(description="加权总分 0-100")
 
 
-class AnalysisReport(BaseModel):
+class IdeologyEvalResponse(BaseModel):
     request_id: str = Field(default="", description="请求ID")
     total_seconds: str
     ideology_seconds: str
-    ideology_slices: list[SliceAnalysis]
-    score: ScoreDetail
+    ideology_slices: list[IdeologySliceResult]
+    score: IdeologyScore
     usage: UsageInfo = Field(default_factory=UsageInfo)
 
 
-class LexiconLevel2(BaseModel):
+class IdeologyLexiconDimension(BaseModel):
     name: str
     keywords: list[str] = Field(default_factory=list)
 
@@ -65,16 +81,16 @@ class LexiconLevel2(BaseModel):
         return v
 
 
-class LexiconLevel1(BaseModel):
+class IdeologyLexiconCategory(BaseModel):
     name: str
-    children: list[LexiconLevel2] = Field(default_factory=list)
+    children: list[IdeologyLexiconDimension] = Field(default_factory=list)
 
 
-class LexiconData(BaseModel):
-    categories: list[LexiconLevel1] = Field(default_factory=list)
+class IdeologyLexiconData(BaseModel):
+    categories: list[IdeologyLexiconCategory] = Field(default_factory=list)
 
 
-class Level2UpsertRequest(BaseModel):
+class IdeologyDimensionUpsertRequest(BaseModel):
     name: str
     keywords: list[str] = Field(default_factory=list)
 
@@ -83,5 +99,5 @@ class KeywordsModifyRequest(BaseModel):
     keywords: list[str]
 
 
-class LexiconReplaceRequest(BaseModel):
-    categories: list[LexiconLevel1]
+class IdeologyLexiconReplaceRequest(BaseModel):
+    categories: list[IdeologyLexiconCategory]

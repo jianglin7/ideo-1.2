@@ -5,7 +5,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 ## Current Status (Important)
 
 - 历史兼容层 `app/services/*`、`app/api/v1/routes/*` 已移除。
-- 当前有效实现目录：`app/api/v1/*`（版本路由聚合） + `app/modules/*`（业务域） + `app/infra/llm/*`（LLM 基础设施）。
+- 当前有效实现目录：`app/api/v2/*`（版本路由聚合） + `app/modules/*`（业务域） + `app/infra/llm/*`（LLM 基础设施）。
 - 仓库当前没有 `tests/` 目录，也没有 pytest 配置。
 - Docker 相关文件已收拢到 `docker/` 目录：
   - `docker/Dockerfile`
@@ -18,7 +18,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 - 本地启动：`uvicorn app.main:app --reload --port 8003`
 - 健康检查：`curl http://localhost:8003/health`
 - OpenAPI：`http://localhost:8003/docs`
-- Docker build：`docker build -f docker/Dockerfile -t ideology-analysis:latest .`
+- Docker build：`docker build -f docker/Dockerfile -t ideology-eval:latest .`
 - Docker compose：`docker compose -f docker/docker-compose.yml up -d`
 - 无单独 build 步骤。
 - 无仓库内 lint/format 配置（`ruff`/`black`/`mypy` 等未配置）。
@@ -30,7 +30,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 ### 1) Application Entry
 
 - `app/main.py`
-  - 注册 `v1` 路由聚合：`app/api/v1/router.py`
+  - 注册 `v2` 路由聚合：`app/api/v2/router.py`
   - 注册 `RequestIDMiddleware`
   - 启动定时任务（每天 02:00）刷新词库、黑名单、敏感词库
   - 关闭时清理 scheduler 与 LLM `httpx.AsyncClient`
@@ -38,8 +38,8 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 - 注意：限流代码（`slowapi`）当前是注释状态，默认未启用。
 
 - 路由版本说明：
-  - 各业务模块 `app/modules/*/router.py` 只维护业务前缀（不带 `/v1`）
-  - 对外统一通过 `app/api/v1/router.py` 挂载为 `/v1/*`
+  - 各业务模块 `app/modules/*/router.py` 只维护业务前缀（不带 `/v2`）
+  - 对外统一通过 `app/api/v2/router.py` 挂载为 `/v2/*`
 
 ### 2) Request Tracking
 
@@ -47,9 +47,9 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
   - 每请求生成/透传 `X-Request-ID`
   - 请求结束时在响应头返回 `X-Request-ID`
 
-### 3) Ideology Module (`/v1/ideology-analysis`)
+### 3) Ideology Eval Module (`/v2/ideology-eval`)
 
-- 路由：`app/modules/ideology/router.py`
+- 路由：`app/modules/ideology_eval/router.py`
   - `POST /run`
   - `GET /metrics`
   - `GET /circuit-breaker`
@@ -59,19 +59,19 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
   - 词库 CRUD（一级/二级/关键词）
 
 - 主流程：
-  1. `app/shared/slicing.py` 做无重叠贪婪切片（`app/modules/ideology/slicer.py` 为兼容导出层）。
-  2. `app/modules/ideology/analyzer.py` 先做词库粗筛；未命中切片跳过 LLM。
+  1. `app/shared/slicing.py` 做无重叠贪婪切片（`app/modules/ideology_eval/slicer.py` 为兼容导出层）。
+  2. `app/modules/ideology_eval/analyzer.py` 先做词库粗筛；未命中切片跳过 LLM。
   3. 命中切片调用 `app/infra/llm/client.py`，并发受 `LLM_MAX_CONCURRENCY` 信号量限制。
   4. LLM 返回 `has_ideology / naturalness / summary / evidence / highlights`。
   5. `dimensions` 由命中关键词的二级分类推导，不依赖 LLM 自由输出。
-  6. `app/modules/ideology/scorer.py` 计算 D1/D2/D3 与总分。
+  6. `app/modules/ideology_eval/scorer.py` 计算 D1/D2/D3 与总分。
 
 - 输入限制（usecase 实现）：
   - `segments <= 10000`
   - 单段文本长度 `<= 5000`
   - `window_seconds <= 600`
 
-### 4) Blacklist Module (`/v1/blacklist`)
+### 4) Blacklist Module (`/v2/blacklist`)
 
 - 路由：`app/modules/blacklist/router.py`
   - `GET /`
@@ -80,7 +80,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
   - 分类/关键词 CRUD
 - 检测逻辑：先切片后关键词匹配（`app/modules/blacklist/usecase.py` + `repository.py`）。
 
-### 5) Sensitive Module (`/v1/sensitive`)
+### 5) Sensitive Module (`/v2/sensitive`)
 
 - 路由：`app/modules/sensitive/router.py`
   - `GET /`
@@ -91,14 +91,14 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
   - `secondary_check=true` 时启用 LLM 二次语义验证
 - 数据源：支持 `SENSITIVE_SOURCE_URL` 远端加载，失败降级本地 `app/data/sensitive.json`。
 
-### 6) Stance Module (`/v1/ideology-stance`)
+### 6) Stance Module (`/v2/ideology-stance`)
 
 - 路由：`app/modules/stance/router.py`
   - `POST /check`
 - 特性：每个 segment 绑定一条 rule（1:1），支持敏感度档位：
   - `高灵敏度` / `均衡模式` / `低灵敏度`
 
-### 7) Value Judgment Module (`/v1/value-judgment`)
+### 7) Value Judgment Module (`/v2/value-judgment`)
 
 - 路由：`app/modules/value_judgment/router.py`
   - `POST /check`
@@ -131,7 +131,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
   - `llm_retry.max_retries` / `llm_retry.retry_base_seconds`
   - `llm_http_client.*` / `batch.*`
   - `circuit_breaker.failure_threshold` / `circuit_breaker.timeout_seconds`
-  - `LEXICON_SOURCE_URL` / `BLACKLIST_SOURCE_URL` / `SENSITIVE_SOURCE_URL`
+  - `IDEOLOGY_LEXICON_SOURCE_URL` / `BLACKLIST_SOURCE_URL` / `SENSITIVE_SOURCE_URL`
   - 各接口 timeout 与 batch size
   - 输入限制：`business_limits.max_segments` / `business_limits.max_window_seconds` / `business_limits.max_segment_text_length_*`
 
@@ -144,7 +144,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 - 黑名单检测是独立接口，不并入思政分析响应。
 - 切片按输入顺序处理；`total_seconds` 基于全体 segment 的 `max(end)-min(start)` 计算。
 - 提示词文件按请求读取，支持热更新：
-  - `app/prompts/ideology_analysis.md`
+  - `app/prompts/ideology_eval.md`
   - `app/prompts/stance_check.md`
   - `app/prompts/value_judgment.md`
   - `app/prompts/sensitive_secondary_check.md`

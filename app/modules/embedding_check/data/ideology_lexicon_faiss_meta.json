@@ -1,0 +1,464 @@
+{
+  "model": "BAAI/bge-m3",
+  "dimension": 1024,
+  "lexicon_hash": "86a640344f7a13f30be5e68938c4a9f3407022c1fe801b9b259583fc1c0e9919",
+  "index_type": "IndexFlatIP",
+  "items": [
+    {
+      "keyword": "为人师表",
+      "level1": "家国情怀",
+      "level2": "文化自信",
+      "text_for_embedding": "为人师表"
+    },
+    {
+      "keyword": "教书育人",
+      "level1": "家国情怀",
+      "level2": "文化自信",
+      "text_for_embedding": "教书育人"
+    },
+    {
+      "keyword": "师生关系",
+      "level1": "家国情怀",
+      "level2": "文化自信",
+      "text_for_embedding": "师生关系"
+    },
+    {
+      "keyword": "因材施教",
+      "level1": "家国情怀",
+      "level2": "文化自信",
+      "text_for_embedding": "因材施教"
+    },
+    {
+      "keyword": "文化自信",
+      "level1": "家国情怀",
+      "level2": "文化自信",
+      "text_for_embedding": "文化自信"
+    },
+    {
+      "keyword": "传统文化",
+      "level1": "家国情怀",
+      "level2": "文化自信",
+      "text_for_embedding": "传统文化"
+    },
+    {
+      "keyword": "文化传承",
+      "level1": "家国情怀",
+      "level2": "文化自信",
+      "text_for_embedding": "文化传承"
+    },
+    {
+      "keyword": "扶贫担当",
+      "level1": "家国情怀",
+      "level2": "社会责任",
+      "text_for_embedding": "扶贫担当"
+    },
+    {
+      "keyword": "扶贫",
+      "level1": "家国情怀",
+      "level2": "社会责任",
+      "text_for_embedding": "扶贫"
+    },
+    {
+      "keyword": "志愿服务",
+      "level1": "家国情怀",
+      "level2": "社会责任",
+      "text_for_embedding": "志愿服务"
+    },
+    {
+      "keyword": "公共利益",
+      "level1": "家国情怀",
+      "level2": "社会责任",
+      "text_for_embedding": "公共利益"
+    },
+    {
+      "keyword": "社会责任",
+      "level1": "家国情怀",
+      "level2": "社会责任",
+      "text_for_embedding": "社会责任"
+    },
+    {
+      "keyword": "奉献精神",
+      "level1": "家国情怀",
+      "level2": "社会责任",
+      "text_for_embedding": "奉献精神"
+    },
+    {
+      "keyword": "责任担当",
+      "level1": "家国情怀",
+      "level2": "社会责任",
+      "text_for_embedding": "责任担当"
+    },
+    {
+      "keyword": "国产",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "国产"
+    },
+    {
+      "keyword": "航天工程",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "航天工程"
+    },
+    {
+      "keyword": "高铁",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "高铁"
+    },
+    {
+      "keyword": "北斗导航",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "北斗导航"
+    },
+    {
+      "keyword": "自主研发",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "自主研发"
+    },
+    {
+      "keyword": "卡脖子",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "卡脖子"
+    },
+    {
+      "keyword": "国产替代",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "国产替代"
+    },
+    {
+      "keyword": "芯片",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "芯片"
+    },
+    {
+      "keyword": "载人航天",
+      "level1": "家国情怀",
+      "level2": "大国重器",
+      "text_for_embedding": "载人航天"
+    },
+    {
+      "keyword": "爱国主义",
+      "level1": "理想信念",
+      "level2": "爱国主义",
+      "text_for_embedding": "爱国主义"
+    },
+    {
+      "keyword": "民族精神",
+      "level1": "理想信念",
+      "level2": "爱国主义",
+      "text_for_embedding": "民族精神"
+    },
+    {
+      "keyword": "国家认同",
+      "level1": "理想信念",
+      "level2": "爱国主义",
+      "text_for_embedding": "国家认同"
+    },
+    {
+      "keyword": "爱国情怀",
+      "level1": "理想信念",
+      "level2": "爱国主义",
+      "text_for_embedding": "爱国情怀"
+    },
+    {
+      "keyword": "中华民族",
+      "level1": "理想信念",
+      "level2": "爱国主义",
+      "text_for_embedding": "中华民族"
+    },
+    {
+      "keyword": "民族复兴",
+      "level1": "理想信念",
+      "level2": "爱国主义",
+      "text_for_embedding": "民族复兴"
+    },
+    {
+      "keyword": "党的领导",
+      "level1": "理想信念",
+      "level2": "政治认同",
+      "text_for_embedding": "党的领导"
+    },
+    {
+      "keyword": "制度自信",
+      "level1": "理想信念",
+      "level2": "政治认同",
+      "text_for_embedding": "制度自信"
+    },
+    {
+      "keyword": "道路自信",
+      "level1": "理想信念",
+      "level2": "政治认同",
+      "text_for_embedding": "道路自信"
+    },
+    {
+      "keyword": "社会主义",
+      "level1": "理想信念",
+      "level2": "政治认同",
+      "text_for_embedding": "社会主义"
+    },
+    {
+      "keyword": "中国特色",
+      "level1": "理想信念",
+      "level2": "政治认同",
+      "text_for_embedding": "中国特色"
+    },
+    {
+      "keyword": "人民至上",
+      "level1": "理想信念",
+      "level2": "政治认同",
+      "text_for_embedding": "人民至上"
+    },
+    {
+      "keyword": "社会主义核心价值观",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "社会主义核心价值观"
+    },
+    {
+      "keyword": "富强",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "富强"
+    },
+    {
+      "keyword": "民主",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "民主"
+    },
+    {
+      "keyword": "文明",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "文明"
+    },
+    {
+      "keyword": "和谐",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "和谐"
+    },
+    {
+      "keyword": "自由",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "自由"
+    },
+    {
+      "keyword": "平等",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "平等"
+    },
+    {
+      "keyword": "公正",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "公正"
+    },
+    {
+      "keyword": "法治",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "法治"
+    },
+    {
+      "keyword": "爱国",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "爱国"
+    },
+    {
+      "keyword": "敬业",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "敬业"
+    },
+    {
+      "keyword": "诚信",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "诚信"
+    },
+    {
+      "keyword": "友善",
+      "level1": "理想信念",
+      "level2": "核心价值观",
+      "text_for_embedding": "友善"
+    },
+    {
+      "keyword": "工匠精神",
+      "level1": "职业素养",
+      "level2": "工匠精神",
+      "text_for_embedding": "工匠精神"
+    },
+    {
+      "keyword": "精益求精",
+      "level1": "职业素养",
+      "level2": "工匠精神",
+      "text_for_embedding": "精益求精"
+    },
+    {
+      "keyword": "匠心",
+      "level1": "职业素养",
+      "level2": "工匠精神",
+      "text_for_embedding": "匠心"
+    },
+    {
+      "keyword": "专注",
+      "level1": "职业素养",
+      "level2": "工匠精神",
+      "text_for_embedding": "专注"
+    },
+    {
+      "keyword": "极致",
+      "level1": "职业素养",
+      "level2": "工匠精神",
+      "text_for_embedding": "极致"
+    },
+    {
+      "keyword": "品质",
+      "level1": "职业素养",
+      "level2": "工匠精神",
+      "text_for_embedding": "品质"
+    },
+    {
+      "keyword": "职业道德",
+      "level1": "职业素养",
+      "level2": "职业道德",
+      "text_for_embedding": "职业道德"
+    },
+    {
+      "keyword": "敬业精神",
+      "level1": "职业素养",
+      "level2": "职业道德",
+      "text_for_embedding": "敬业精神"
+    },
+    {
+      "keyword": "诚实守信",
+      "level1": "职业素养",
+      "level2": "职业道德",
+      "text_for_embedding": "诚实守信"
+    },
+    {
+      "keyword": "团结协作",
+      "level1": "职业素养",
+      "level2": "职业道德",
+      "text_for_embedding": "团结协作"
+    },
+    {
+      "keyword": "艰苦奋斗",
+      "level1": "职业素养",
+      "level2": "职业道德",
+      "text_for_embedding": "艰苦奋斗"
+    },
+    {
+      "keyword": "劳模精神",
+      "level1": "职业素养",
+      "level2": "职业道德",
+      "text_for_embedding": "劳模精神"
+    },
+    {
+      "keyword": "创新驱动",
+      "level1": "科技创新",
+      "level2": "创新驱动",
+      "text_for_embedding": "创新驱动"
+    },
+    {
+      "keyword": "科技强国",
+      "level1": "科技创新",
+      "level2": "创新驱动",
+      "text_for_embedding": "科技强国"
+    },
+    {
+      "keyword": "自主创新",
+      "level1": "科技创新",
+      "level2": "创新驱动",
+      "text_for_embedding": "自主创新"
+    },
+    {
+      "keyword": "原始创新",
+      "level1": "科技创新",
+      "level2": "创新驱动",
+      "text_for_embedding": "原始创新"
+    },
+    {
+      "keyword": "科技自立自强",
+      "level1": "科技创新",
+      "level2": "创新驱动",
+      "text_for_embedding": "科技自立自强"
+    },
+    {
+      "keyword": "绿色发展",
+      "level1": "科技创新",
+      "level2": "绿色发展",
+      "text_for_embedding": "绿色发展"
+    },
+    {
+      "keyword": "生态文明",
+      "level1": "科技创新",
+      "level2": "绿色发展",
+      "text_for_embedding": "生态文明"
+    },
+    {
+      "keyword": "碳中和",
+      "level1": "科技创新",
+      "level2": "绿色发展",
+      "text_for_embedding": "碳中和"
+    },
+    {
+      "keyword": "碳达峰",
+      "level1": "科技创新",
+      "level2": "绿色发展",
+      "text_for_embedding": "碳达峰"
+    },
+    {
+      "keyword": "可持续发展",
+      "level1": "科技创新",
+      "level2": "绿色发展",
+      "text_for_embedding": "可持续发展"
+    },
+    {
+      "keyword": "环境保护",
+      "level1": "科技创新",
+      "level2": "绿色发展",
+      "text_for_embedding": "环境保护"
+    },
+    {
+      "keyword": "人类命运共同体",
+      "level1": "科技创新",
+      "level2": "全球视野",
+      "text_for_embedding": "人类命运共同体"
+    },
+    {
+      "keyword": "全球治理",
+      "level1": "科技创新",
+      "level2": "全球视野",
+      "text_for_embedding": "全球治理"
+    },
+    {
+      "keyword": "国际合作",
+      "level1": "科技创新",
+      "level2": "全球视野",
+      "text_for_embedding": "国际合作"
+    },
+    {
+      "keyword": "一带一路",
+      "level1": "科技创新",
+      "level2": "全球视野",
+      "text_for_embedding": "一带一路"
+    },
+    {
+      "keyword": "开放合作",
+      "level1": "科技创新",
+      "level2": "全球视野",
+      "text_for_embedding": "开放合作"
+    }
+  ]
+}

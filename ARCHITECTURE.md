@@ -6,10 +6,10 @@
 
 - `app/main.py`
   - FastAPI 应用入口、挂载版本路由、生命周期管理（scheduler 与资源清理）。
-- `app/api/v1/router.py`
-  - API 版本聚合层：统一挂载 `/v1` 前缀并组合各业务模块路由。
+- `app/api/v2/router.py`
+  - API 版本聚合层：统一挂载 `/v2` 前缀并组合各业务模块路由。
 - `app/modules/<domain>/router.py`
-  - 业务 HTTP 接口层：维护业务前缀（不带 `/v1`）、入参接收、超时包裹、调用 usecase/repository。
+  - 业务 HTTP 接口层：维护业务前缀（不带 `/v2`）、入参接收、超时包裹、调用 usecase/repository。
 - `app/modules/<domain>/usecase.py | analyzer.py | pipeline.py`
   - 业务编排层：规则校验、流程调度、结果组装。
 - `app/modules/<domain>/repository.py`
@@ -41,7 +41,7 @@
 ## 当前迁移状态
 
 - 旧实现目录 `app/services/*`、`app/api/v1/routes/*` 已退场。
-- 当前在 `app/api/v1/*`（版本聚合）、`app/modules/*`（业务域）与 `app/infra/*`（基础设施）继续演进。
+- 当前在 `app/api/v2/*`（版本聚合）、`app/modules/*`（业务域）与 `app/infra/*`（基础设施）继续演进。
 
 ## 新功能落点规则
 
@@ -56,7 +56,7 @@
 ## 运行时约束与约定
 
 - Prompt 文件按请求读取，修改后无需重启服务。
-- 配置以 `app/core/config.py` 为统一入口，支持 `POST /v1/ideology-analysis/reload-config` 热重载。
+- 配置以 `app/core/config.py` 为统一入口，支持 `POST /v2/ideology-eval/reload-config` 热重载。
 - 配置来源优先级：环境变量 > `.env` > `config.json` > 代码默认值。
 - 约定：环境相关参数放 `.env`，不常变化业务参数放 `config.json`。
 - 词库与黑名单 CRUD 会持久化回本地 `app/data/*.json`；敏感词当前无 CRUD API。

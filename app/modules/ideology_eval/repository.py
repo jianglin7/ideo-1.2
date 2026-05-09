@@ -1,7 +1,7 @@
 import logging
 import threading
 from typing import NamedTuple
-from app.models.schemas import LexiconData, LexiconLevel1, LexiconLevel2
+from app.models.schemas import IdeologyLexiconData, IdeologyLexiconCategory, IdeologyLexiconDimension
 from app.core.config import settings
 from app.shared.repository_io import fetch_remote_model, load_local_model, persist_model_to_local
 
@@ -13,14 +13,14 @@ _store_lock = threading.RLock()
 _lexicon_source = "未知"  # 记录词库来源
 
 
-def _load_seed() -> LexiconData:
+def _load_seed() -> IdeologyLexiconData:
     global _lexicon_source
-    url = settings.lexicon_source_url
+    url = settings.ideology_lexicon_source_url
     if url:
         try:
             data = fetch_remote_model(
                 url=url,
-                model_validate=LexiconData.model_validate,
+                model_validate=IdeologyLexiconData.model_validate,
                 entity_name="词库",
                 logger=logger,
                 count_getter=lambda x: len(x.categories),
@@ -29,7 +29,7 @@ def _load_seed() -> LexiconData:
             _lexicon_source = f"远程: {url}"
             persist_model_to_local(
                 data=data,
-                local_path=settings.lexicon_seed_path,
+                local_path=settings.ideology_lexicon_seed_path,
                 entity_name="词库",
                 logger=logger,
                 success_verb="保存",
@@ -39,9 +39,9 @@ def _load_seed() -> LexiconData:
             logger.warning("词库远端加载失败（%s: %s），降级读本地种子文件", url, e)
 
     data, source = load_local_model(
-        local_path=settings.lexicon_seed_path,
-        model_validate=LexiconData.model_validate,
-        empty_factory=LexiconData,
+        local_path=settings.ideology_lexicon_seed_path,
+        model_validate=IdeologyLexiconData.model_validate,
+        empty_factory=IdeologyLexiconData,
         entity_name="词库",
         logger=logger,
         count_getter=lambda x: len(x.categories),
@@ -51,7 +51,7 @@ def _load_seed() -> LexiconData:
     return data
 
 
-_store: LexiconData = _load_seed()
+_store: IdeologyLexiconData = _load_seed()
 
 
 class MatchedKeyword(NamedTuple):
@@ -60,7 +60,7 @@ class MatchedKeyword(NamedTuple):
     level2: str
 
 
-def _flatten(data: LexiconData) -> list[MatchedKeyword]:
+def _flatten(data: IdeologyLexiconData) -> list[MatchedKeyword]:
     result = []
     for l1 in data.categories:
         for l2 in l1.children:
@@ -100,34 +100,34 @@ def _persist_to_local() -> None:
     """持久化当前词库到本地文件"""
     persist_model_to_local(
         data=_store,
-        local_path=settings.lexicon_seed_path,
+        local_path=settings.ideology_lexicon_seed_path,
         entity_name="词库",
         logger=logger,
         success_verb="持久化",
     )
 
 
-def get_data() -> LexiconData:
+def get_data() -> IdeologyLexiconData:
     with _store_lock:
         return _store
 
 
-def add_category(name: str) -> LexiconData:
+def add_category(name: str) -> IdeologyLexiconData:
     with _store_lock:
         if not any(l1.name == name for l1 in _store.categories):
-            _store.categories.append(LexiconLevel1(name=name))
+            _store.categories.append(IdeologyLexiconCategory(name=name))
         _persist_to_local()
         return _store
 
 
-def delete_category(l1_name: str) -> LexiconData:
+def delete_category(l1_name: str) -> IdeologyLexiconData:
     with _store_lock:
         _store.categories = [l1 for l1 in _store.categories if l1.name != l1_name]
         _persist_to_local()
         return _store
 
 
-def upsert_level2(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconData:
+def upsert_level2(l1_name: str, l2_name: str, keywords: list[str]) -> IdeologyLexiconData:
     with _store_lock:
         for l1 in _store.categories:
             if l1.name == l1_name:
@@ -136,13 +136,13 @@ def upsert_level2(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconDat
                         l2.keywords = list(dict.fromkeys(l2.keywords + keywords))
                         _persist_to_local()
                         return _store
-                l1.children.append(LexiconLevel2(name=l2_name, keywords=keywords))
+                l1.children.append(IdeologyLexiconDimension(name=l2_name, keywords=keywords))
                 _persist_to_local()
                 return _store
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
 
 
-def delete_level2(l1_name: str, l2_name: str) -> LexiconData:
+def delete_level2(l1_name: str, l2_name: str) -> IdeologyLexiconData:
     with _store_lock:
         for l1 in _store.categories:
             if l1.name == l1_name:
@@ -152,7 +152,7 @@ def delete_level2(l1_name: str, l2_name: str) -> LexiconData:
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
 
 
-def add_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconData:
+def add_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> IdeologyLexiconData:
     with _store_lock:
         for l1 in _store.categories:
             if l1.name == l1_name:
@@ -165,7 +165,7 @@ def add_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconData
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
 
 
-def delete_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconData:
+def delete_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> IdeologyLexiconData:
     kw_set = set(keywords)
     with _store_lock:
         for l1 in _store.categories:
@@ -179,23 +179,23 @@ def delete_keywords(l1_name: str, l2_name: str, keywords: list[str]) -> LexiconD
         raise KeyError(f"一级分类 '{l1_name}' 不存在")
 
 
-def replace_all(categories: list[LexiconLevel1]) -> LexiconData:
+def replace_all(categories: list[IdeologyLexiconCategory]) -> IdeologyLexiconData:
     with _store_lock:
         _store.categories = categories
         _persist_to_local()
         return _store
 
 
-def reload_from_source() -> LexiconData:
+def reload_from_source() -> IdeologyLexiconData:
     """从远端或本地重新加载词库，用于 Webhook 触发刷新。"""
     global _store, _lexicon_source
     try:
         # 尝试从远程加载
-        url = settings.lexicon_source_url
+        url = settings.ideology_lexicon_source_url
         if url:
             new_data = fetch_remote_model(
                 url=url,
-                model_validate=LexiconData.model_validate,
+                model_validate=IdeologyLexiconData.model_validate,
                 entity_name="词库",
                 logger=logger,
                 count_getter=lambda x: len(x.categories),
@@ -213,9 +213,9 @@ def reload_from_source() -> LexiconData:
         else:
             # 无远程 URL，从本地重新加载
             new_data, source = load_local_model(
-                local_path=settings.lexicon_seed_path,
-                model_validate=LexiconData.model_validate,
-                empty_factory=LexiconData,
+                local_path=settings.ideology_lexicon_seed_path,
+                model_validate=IdeologyLexiconData.model_validate,
+                empty_factory=IdeologyLexiconData,
                 entity_name="词库",
                 logger=logger,
                 count_getter=lambda x: len(x.categories),

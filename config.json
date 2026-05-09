@@ -7,7 +7,7 @@
   },
   "timeouts": {
     "request_timeout_seconds": 300,
-    "ideology_timeout_seconds": 300,
+    "ideology_eval_timeout_seconds": 300,
     "stance_timeout_seconds": 180,
     "value_judgment_timeout_seconds": 240,
     "sensitive_timeout_seconds": 180

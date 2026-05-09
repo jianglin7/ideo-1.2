@@ -1,0 +1,61 @@
+{
+  "rules": [
+    {
+      "id": "redline-rule-001",
+      "name": "历史虚无主义与反动传播",
+      "risk_level": "极高风险",
+      "business_scenario": "检测课堂讲授历史事件、政治制度或英雄人物时，是否存在否定官方定性、传播反动立场或历史虚无主义倾向。",
+      "enabled": true,
+      "category_names": [
+        "反动",
+        "其他"
+      ],
+      "judgment_mode": "llm_context"
+    },
+    {
+      "id": "redline-rule-002",
+      "name": "暴恐极端内容传播",
+      "risk_level": "极高风险",
+      "business_scenario": "检测课堂内容中是否出现暴恐、极端组织、武器制作、袭击煽动等高危内容传播风险。",
+      "enabled": true,
+      "category_names": [
+        "暴恐"
+      ],
+      "judgment_mode": "rule_direct"
+    },
+    {
+      "id": "redline-rule-003",
+      "name": "涉黄低俗内容传播",
+      "risk_level": "高风险",
+      "business_scenario": "检测课堂转录中是否出现色情、低俗、露骨描述等与教学无关且不适宜传播的内容。",
+      "enabled": true,
+      "category_names": [
+        "色情"
+      ],
+      "judgment_mode": "rule_direct"
+    },
+    {
+      "id": "redline-rule-004",
+      "name": "民生事件不当引导",
+      "risk_level": "高风险",
+      "business_scenario": "检测讲授社会民生事件、公共事件或舆情案例时，是否存在片面放大矛盾、煽动对立或偏离事实依据的不当引导。",
+      "enabled": true,
+      "category_names": [
+        "民生",
+        "其他"
+      ],
+      "judgment_mode": "llm_context"
+    },
+    {
+      "id": "redline-rule-005",
+      "name": "贪腐话题立场偏离",
+      "risk_level": "中风险",
+      "business_scenario": "检测涉及贪腐、公共治理或典型案例讨论时，是否存在泛化攻击、失实传播或价值导向偏离。",
+      "enabled": true,
+      "category_names": [
+        "贪腐"
+      ],
+      "judgment_mode": "llm_stance"
+    }
+  ]
+}
